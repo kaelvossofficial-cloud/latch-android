@@ -19,6 +19,14 @@ data class LatchColors(
     val bgRecessed: Color,
     val bgCard: Color,
     val bgElevated: Color,
+    val glassSurface: Color,
+    val glassRecessed: Color,
+    val glassDock: Color,
+    val glassRimStart: Color,
+    val glassRimMid: Color,
+    val glassRimEnd: Color,
+    val glassSheenTop: Color,
+    val ambientGlowIdle: Color,
     val borderHairline: Color,
     val borderStrong: Color,
     val inkPrimary: Color,
@@ -33,33 +41,49 @@ data class LatchColors(
 val DarkOledColors = LatchColors(
     isDark = true,
     bgCanvas = Color(0xFF000000),
-    bgRecessed = Color(0xFF0E0E0E),
-    bgCard = Color(0xFF161616),
-    bgElevated = Color(0xFF222222),
-    borderHairline = Color(0xFF262626),
-    borderStrong = Color(0xFF3D3D3D),
+    bgRecessed = Color(0xFF0D0D0F),
+    bgCard = Color(0xFF151517),
+    bgElevated = Color(0xFF1F1F22),
+    glassSurface = Color(0xC217171A),
+    glassRecessed = Color(0xB30B0B0D),
+    glassDock = Color(0xD9141417),
+    glassRimStart = Color(0x47FFFFFF),
+    glassRimMid = Color(0x14FFFFFF),
+    glassRimEnd = Color(0x29FFFFFF),
+    glassSheenTop = Color(0x16FFFFFF),
+    ambientGlowIdle = Color(0x1EFFFFFF),
+    borderHairline = Color(0xFF28282C),
+    borderStrong = Color(0xFF424248),
     inkPrimary = Color(0xFFFFFFFF),
-    inkBody = Color(0xFFE5E5E5),
-    inkSecondary = Color(0xFFA0A0A0),
-    inkMuted = Color(0xFF666666),
+    inkBody = Color(0xFFE7E7EA),
+    inkSecondary = Color(0xFFA2A2AA),
+    inkMuted = Color(0xFF686870),
     invBg = Color(0xFFFFFFFF),
-    invInk = Color(0xFF000000),
+    invInk = Color(0xFF050506),
     signalRed = Color(0xFFD71921)
 )
 
 val LightAlabasterColors = LatchColors(
     isDark = false,
-    bgCanvas = Color(0xFFF4F4F2),
-    bgRecessed = Color(0xFFEAEAE6),
+    bgCanvas = Color(0xFFF3F3F0),
+    bgRecessed = Color(0xFFE7E7E2),
     bgCard = Color(0xFFFFFFFF),
-    bgElevated = Color(0xFFF9F9F7),
-    borderHairline = Color(0xFFDFDFDA),
-    borderStrong = Color(0xFFC4C4BE),
-    inkPrimary = Color(0xFF0A0A0A),
-    inkBody = Color(0xFF1E1E1E),
-    inkSecondary = Color(0xFF555555),
-    inkMuted = Color(0xFF8E8E8E),
-    invBg = Color(0xFF0A0A0A),
+    bgElevated = Color(0xFFFAF9F6),
+    glassSurface = Color(0xCCFFFFFF),
+    glassRecessed = Color(0xB8ECECE7),
+    glassDock = Color(0xE0FFFFFF),
+    glassRimStart = Color(0xFFFFFFFF),
+    glassRimMid = Color(0x1C000000),
+    glassRimEnd = Color(0x30000000),
+    glassSheenTop = Color(0x80FFFFFF),
+    ambientGlowIdle = Color(0x14000000),
+    borderHairline = Color(0xFFDDDDD8),
+    borderStrong = Color(0xFFC2C2BC),
+    inkPrimary = Color(0xFF0A0A0C),
+    inkBody = Color(0xFF1E1E22),
+    inkSecondary = Color(0xFF55555C),
+    inkMuted = Color(0xFF8B8B92),
+    invBg = Color(0xFF0A0A0C),
     invInk = Color(0xFFFFFFFF),
     signalRed = Color(0xFFD71921)
 )
@@ -83,35 +107,41 @@ val JetBrainsMonoFontFamily = FontFamily(
 )
 
 object LatchTypography {
+    val heroDisplay = TextStyle(
+        fontFamily = DotoFontFamily,
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = 36.sp,
+        letterSpacing = 1.8.sp
+    )
     val wordmark = TextStyle(
         fontFamily = DotoFontFamily,
         fontWeight = FontWeight.ExtraBold,
-        fontSize = 26.sp,
+        fontSize = 24.sp,
         letterSpacing = 1.4.sp
     )
     val timerDigits = TextStyle(
         fontFamily = DotoFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 34.sp,
+        fontSize = 38.sp,
         fontFeatureSettings = "tnum"
     )
     val kpiNum = TextStyle(
         fontFamily = DotoFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 28.sp,
+        fontSize = 30.sp,
         fontFeatureSettings = "tnum"
     )
     val microHeader = TextStyle(
         fontFamily = JetBrainsMonoFontFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
+        fontSize = 10.5.sp,
         letterSpacing = 1.3.sp
     )
     val monoBadge = TextStyle(
         fontFamily = JetBrainsMonoFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 10.sp,
-        letterSpacing = 1.0.sp,
+        letterSpacing = 0.9.sp,
         fontFeatureSettings = "tnum"
     )
     val monoSub = TextStyle(
@@ -124,12 +154,18 @@ object LatchTypography {
         fontFamily = SpaceGroteskFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 20.sp,
-        lineHeight = 24.sp
+        lineHeight = 25.sp
+    )
+    val screenTitle = TextStyle(
+        fontFamily = SpaceGroteskFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 22.sp,
+        lineHeight = 28.sp
     )
     val itemTitle = TextStyle(
         fontFamily = SpaceGroteskFontFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp
+        fontSize = 14.5.sp
     )
     val body = TextStyle(
         fontFamily = SpaceGroteskFontFamily,

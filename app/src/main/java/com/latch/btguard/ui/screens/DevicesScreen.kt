@@ -1,8 +1,16 @@
 package com.latch.btguard.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,7 +43,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.latch.btguard.ui.BtDeviceItem
@@ -46,6 +56,7 @@ import com.latch.btguard.ui.components.LatchMechanicalSwitch
 import com.latch.btguard.ui.components.LatchSegmentedControl
 import com.latch.btguard.ui.components.LatchSmallPillButton
 import com.latch.btguard.ui.components.LatchTag
+import com.latch.btguard.ui.components.springClickable
 import com.latch.btguard.ui.theme.LatchTypography
 import com.latch.btguard.ui.theme.LocalLatchColors
 
@@ -73,7 +84,7 @@ fun DevicesScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 104.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item(key = "filter_bar") {
@@ -98,11 +109,15 @@ fun DevicesScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Box(
                         modifier = Modifier
-                            .size(30.dp)
+                            .size(32.dp)
                             .clip(CircleShape)
-                            .background(colors.bgCard)
-                            .border(1.dp, colors.borderHairline, CircleShape)
-                            .clickable(onClick = onRefresh),
+                            .background(colors.glassSurface)
+                            .border(
+                                1.dp,
+                                Brush.linearGradient(listOf(colors.glassRimStart, colors.glassRimEnd)),
+                                CircleShape
+                            )
+                            .springClickable(pressedScale = 0.88f, onClick = onRefresh),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -121,9 +136,13 @@ fun DevicesScreen(
             }
         }
 
-        if (showAddForm) {
-            item(key = "manual_add_card") {
-                LatchCard(cornerRadius = 16.dp, contentPadding = PaddingValues(14.dp)) {
+        item(key = "manual_add_wrapper") {
+            AnimatedVisibility(
+                visible = showAddForm,
+                enter = expandVertically(spring(dampingRatio = 0.82f)) + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                LatchCard(cornerRadius = 18.dp, contentPadding = PaddingValues(14.dp)) {
                     Text(
                         text = "PRE-TRUST BY MAC ADDRESS",
                         style = LatchTypography.microHeader,
@@ -217,7 +236,8 @@ fun DevicesScreen(
                 DeviceRowCard(
                     device = dev,
                     onStar = { onStarDevice(dev.macAddress) },
-                    onToggleTrust = { onToggleTrust(dev.macAddress, it) }
+                    onToggleTrust = { onToggleTrust(dev.macAddress, it) },
+                    modifier = Modifier.animateItem()
                 )
             }
         }
@@ -228,83 +248,102 @@ fun DevicesScreen(
 private fun DeviceRowCard(
     device: BtDeviceItem,
     onStar: () -> Unit,
-    onToggleTrust: (Boolean) -> Unit
+    onToggleTrust: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val colors = LocalLatchColors.current
-    val shape = RoundedCornerShape(16.dp)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(colors.bgCard)
-            .border(1.dp, colors.borderHairline, shape)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+    val starScale by animateFloatAsState(
+        targetValue = if (device.isPrimary) 1.08f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "starScale"
+    )
+    val starBg by animateColorAsState(
+        targetValue = if (device.isPrimary) colors.invBg else colors.glassRecessed,
+        label = "starBg"
+    )
+    val starTint by animateColorAsState(
+        targetValue = if (device.isPrimary) colors.invInk else colors.inkMuted,
+        label = "starTint"
+    )
+
+    LatchCard(
+        modifier = modifier,
+        cornerRadius = 18.dp,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    LatchLedDot(armed = false, connected = device.isConnected, size = 7.dp)
+                    Text(
+                        text = device.name,
+                        style = LatchTypography.itemTitle,
+                        color = colors.inkPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (device.isPrimary) {
+                        LatchTag(text = "TARGET")
+                    }
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = buildString {
+                        append(device.macAddress)
+                        if (device.isConnected) append(" · LIVE")
+                        if (!device.isBonded) append(" · MANUAL")
+                    },
+                    style = LatchTypography.monoSub,
+                    color = colors.inkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Spacer(modifier = Modifier.width(10.dp))
+
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                LatchLedDot(armed = false, connected = device.isConnected, size = 7.dp)
-                Text(
-                    text = device.name,
-                    style = LatchTypography.itemTitle,
-                    color = colors.inkPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                if (device.isPrimary) {
-                    LatchTag(text = "TARGET")
-                }
-            }
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = buildString {
-                    append(device.macAddress)
-                    if (device.isConnected) append(" · LIVE")
-                    if (!device.isBonded) append(" · MANUAL")
-                },
-                style = LatchTypography.monoSub,
-                color = colors.inkSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        Spacer(modifier = Modifier.width(10.dp))
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(if (device.isPrimary) colors.invBg else colors.bgRecessed)
-                    .border(
-                        1.dp,
-                        if (device.isPrimary) colors.invBg else colors.borderHairline,
-                        CircleShape
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .graphicsLayer {
+                            scaleX = starScale
+                            scaleY = starScale
+                        }
+                        .clip(CircleShape)
+                        .background(starBg)
+                        .border(
+                            1.dp,
+                            if (device.isPrimary) colors.invBg else colors.borderHairline,
+                            CircleShape
+                        )
+                        .springClickable(pressedScale = 0.86f, onClick = onStar),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (device.isPrimary) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                        contentDescription = "Set as primary Bus Mode target",
+                        tint = starTint,
+                        modifier = Modifier.size(16.dp)
                     )
-                    .clickable(onClick = onStar),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (device.isPrimary) Icons.Filled.Star else Icons.Outlined.StarOutline,
-                    contentDescription = "Set as primary Bus Mode target",
-                    tint = if (device.isPrimary) colors.invInk else colors.inkMuted,
-                    modifier = Modifier.size(16.dp)
+                }
+
+                LatchMechanicalSwitch(
+                    checked = device.isTrusted,
+                    onCheckedChange = onToggleTrust
                 )
             }
-
-            LatchMechanicalSwitch(
-                checked = device.isTrusted,
-                onCheckedChange = onToggleTrust
-            )
         }
     }
 }
@@ -321,9 +360,9 @@ private fun MonoTextField(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(colors.bgRecessed)
+            .background(colors.glassRecessed)
             .border(1.dp, colors.borderHairline, shape)
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .padding(horizontal = 12.dp, vertical = 11.dp)
     ) {
         if (value.isEmpty()) {
             Text(

@@ -62,6 +62,9 @@ class LatchViewModel(application: Application) : AndroidViewModel(application) {
     val intruderBanner: StateFlow<IntruderBannerState?> = BusModeStateHolder.intruderBanner
     val shizukuStatus: StateFlow<ShizukuStatus> = ShizukuBridge.status
 
+    private val _settingsLoaded = MutableStateFlow(false)
+    val settingsLoaded: StateFlow<Boolean> = _settingsLoaded.asStateFlow()
+
     private val _devices = MutableStateFlow<List<BtDeviceItem>>(emptyList())
     val devices: StateFlow<List<BtDeviceItem>> = _devices.asStateFlow()
 
@@ -71,7 +74,8 @@ class LatchViewModel(application: Application) : AndroidViewModel(application) {
     init {
         ShizukuBridge.init()
         viewModelScope.launch {
-            settings.collect { st ->
+            store.stateFlow.collect { st ->
+                _settingsLoaded.value = true
                 refreshSystemHealthAndDevices(st)
                 if (!busState.value.isArmed) {
                     BusModeStateHolder.updateBusState {
@@ -222,6 +226,11 @@ class LatchViewModel(application: Application) : AndroidViewModel(application) {
     fun setDarkOledTheme(dark: Boolean) {
         haptics.tickClick(settings.value.hapticsEnabled)
         viewModelScope.launch { store.setDarkOledTheme(dark) }
+    }
+
+    fun setOnboardingCompleted(completed: Boolean) {
+        haptics.tickClick(settings.value.hapticsEnabled)
+        viewModelScope.launch { store.setOnboardingCompleted(completed) }
     }
 
     fun setPrimaryTarget(mac: String) {

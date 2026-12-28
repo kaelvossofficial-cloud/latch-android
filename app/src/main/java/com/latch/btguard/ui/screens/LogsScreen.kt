@@ -1,7 +1,5 @@
 package com.latch.btguard.ui.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,11 +7,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -22,7 +18,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.latch.btguard.data.ActivityLogEntry
@@ -53,7 +48,7 @@ fun LogsScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 104.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item(key = "log_filter") {
@@ -104,47 +99,47 @@ fun LogsScreen(
                     else -> "LATCHED"
                 }
 
-                val shape = RoundedCornerShape(14.dp)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(shape)
-                        .background(colors.bgCard)
-                        .border(1.dp, colors.borderHairline, shape)
-                        .padding(horizontal = 13.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                LatchCard(
+                    modifier = Modifier.animateItem(),
+                    cornerRadius = 16.dp,
+                    contentPadding = PaddingValues(horizontal = 13.dp, vertical = 12.dp)
                 ) {
                     Row(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        LatchTag(text = tagLabel, isAlert = isBlocked)
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = item.deviceName,
-                                style = LatchTypography.itemTitle,
-                                color = colors.inkPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${item.timestampLabel} · ${item.detail}",
-                                style = LatchTypography.monoSub,
-                                color = colors.inkMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            LatchTag(text = tagLabel, isAlert = isBlocked)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.deviceName,
+                                    style = LatchTypography.itemTitle,
+                                    color = colors.inkPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${item.timestampLabel} · ${item.detail}",
+                                    style = LatchTypography.monoSub,
+                                    color = colors.inkMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        if (isBlocked && !isAlreadyTrusted && item.macAddress.contains(":")) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            LatchSmallPillButton(
+                                text = "Trust",
+                                onClick = { onTrustFromLog(item.deviceName, item.macAddress) }
                             )
                         }
-                    }
-
-                    if (isBlocked && !isAlreadyTrusted && item.macAddress.contains(":")) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        LatchSmallPillButton(
-                            text = "Trust",
-                            onClick = { onTrustFromLog(item.deviceName, item.macAddress) }
-                        )
                     }
                 }
             }

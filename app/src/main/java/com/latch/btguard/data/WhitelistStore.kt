@@ -53,6 +53,7 @@ data class LatchSettingsState(
     val hapticsEnabled: Boolean = true,
     val idleOffMin: Int = 0,
     val darkOledTheme: Boolean = true,
+    val onboardingCompleted: Boolean = false,
     val claimedCount: Int = 0,
     val blockedCount: Int = 0,
     val logs: List<ActivityLogEntry> = emptyList(),
@@ -83,6 +84,7 @@ class WhitelistStore(private val context: Context) {
         val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
         val IDLE_OFF_MIN = intPreferencesKey("idle_off_min")
         val DARK_OLED_THEME = booleanPreferencesKey("dark_oled_theme")
+        val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val CLAIMED_COUNT = intPreferencesKey("claimed_count")
         val BLOCKED_COUNT = intPreferencesKey("blocked_count")
         val LOGS_JSON = stringPreferencesKey("logs_json")
@@ -121,6 +123,7 @@ class WhitelistStore(private val context: Context) {
             hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true,
             idleOffMin = prefs[Keys.IDLE_OFF_MIN] ?: 0,
             darkOledTheme = prefs[Keys.DARK_OLED_THEME] ?: true,
+            onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
             claimedCount = prefs[Keys.CLAIMED_COUNT] ?: 0,
             blockedCount = prefs[Keys.BLOCKED_COUNT] ?: 0,
             logs = logs,
@@ -192,6 +195,12 @@ class WhitelistStore(private val context: Context) {
     suspend fun setDarkOledTheme(dark: Boolean) {
         context.latchDataStore.edit { prefs ->
             prefs[Keys.DARK_OLED_THEME] = dark
+        }
+    }
+
+    suspend fun setOnboardingCompleted(completed: Boolean) {
+        context.latchDataStore.edit { prefs ->
+            prefs[Keys.ONBOARDING_COMPLETED] = completed
         }
     }
 

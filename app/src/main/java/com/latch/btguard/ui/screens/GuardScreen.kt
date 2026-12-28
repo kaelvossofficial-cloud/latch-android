@@ -2,7 +2,6 @@ package com.latch.btguard.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Icon
@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.latch.btguard.data.LatchSettingsState
@@ -33,12 +34,15 @@ import com.latch.btguard.engine.ShizukuStatus
 import com.latch.btguard.service.BusModeRuntimeState
 import com.latch.btguard.ui.BtDeviceItem
 import com.latch.btguard.ui.SystemHealthState
+import com.latch.btguard.ui.components.LatchBusSonarOverlay
 import com.latch.btguard.ui.components.LatchCard
 import com.latch.btguard.ui.components.LatchMechanicalSwitch
 import com.latch.btguard.ui.components.LatchPillButton
 import com.latch.btguard.ui.components.LatchProgressBar
+import com.latch.btguard.ui.components.LatchRollingText
 import com.latch.btguard.ui.components.LatchSmallPillButton
 import com.latch.btguard.ui.components.LatchTag
+import com.latch.btguard.ui.components.springClickable
 import com.latch.btguard.ui.theme.LatchTypography
 import com.latch.btguard.ui.theme.LocalLatchColors
 
@@ -53,6 +57,7 @@ fun GuardScreen(
     onToggleGuard: (Boolean) -> Unit,
     onOpenDevices: () -> Unit,
     onOpenLogs: () -> Unit,
+    onOpenTutorial: () -> Unit,
     onRequestPermissions: () -> Unit,
     onFixBatteryOptimization: () -> Unit
 ) {
@@ -61,7 +66,7 @@ fun GuardScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 104.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Inline Permission Warning Chip
@@ -88,10 +93,11 @@ fun GuardScreen(
             }
         }
 
-        // Hero Primary Target Card
+        // Hero Primary Target Liquid Glass Card
         item(key = "primary_target") {
             LatchCard(
-                cornerRadius = 24.dp,
+                cornerRadius = 26.dp,
+                highlightArmed = busState.isArmed,
                 contentPadding = PaddingValues(18.dp)
             ) {
                 Row(
@@ -103,7 +109,7 @@ fun GuardScreen(
                         Text(
                             text = "PRIMARY TARGET · FAST-CLAIM",
                             style = LatchTypography.microHeader,
-                            color = colors.inkSecondary
+                            color = if (busState.isArmed) colors.signalRed else colors.inkSecondary
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
@@ -131,11 +137,15 @@ fun GuardScreen(
                     Spacer(modifier = Modifier.width(12.dp))
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(colors.bgRecessed)
-                            .border(1.dp, colors.borderHairline, RoundedCornerShape(14.dp))
-                            .clickable(onClick = onOpenDevices),
+                            .size(46.dp)
+                            .clip(RoundedCornerShape(15.dp))
+                            .background(colors.glassRecessed)
+                            .border(
+                                1.dp,
+                                Brush.linearGradient(listOf(colors.glassRimStart, colors.glassRimEnd)),
+                                RoundedCornerShape(15.dp)
+                            )
+                            .springClickable(onClick = onOpenDevices),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -149,51 +159,66 @@ fun GuardScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Recessed Bus Meter
-                Column(
+                // Recessed Liquid Glass Bus Meter + Live Animated Sonar Waves
+                val meterShape = RoundedCornerShape(18.dp)
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(colors.bgRecessed)
-                        .border(1.dp, colors.borderHairline, RoundedCornerShape(14.dp))
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .clip(meterShape)
+                        .background(colors.glassRecessed)
+                        .border(
+                            1.dp,
+                            if (busState.isArmed) colors.signalRed.copy(alpha = 0.45f) else colors.borderHairline,
+                            meterShape
+                        )
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Bottom
-                    ) {
-                        val timerText = when {
-                            busState.isArmed -> "${busState.remainingSec}s"
-                            primaryDevice?.isConnected == true || busState.targetConnected -> "LOCKED"
-                            else -> "${settings.busModeTimeoutSec}s"
-                        }
-                        val statusText = when {
-                            busState.isArmed -> "HUNTING TARGET · 800MS POLL"
-                            primaryDevice?.isConnected == true || busState.targetConnected -> "CLAIMED · AUDIO SECURE"
-                            else -> "READY FOR BUS"
-                        }
-                        Text(
-                            text = timerText,
-                            style = LatchTypography.timerDigits,
-                            color = colors.inkPrimary
-                        )
-                        Text(
-                            text = statusText,
-                            style = LatchTypography.monoBadge,
-                            color = if (busState.isArmed) colors.signalRed else colors.inkSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    LatchBusSonarOverlay(
+                        armed = busState.isArmed,
+                        modifier = Modifier.matchParentSize()
+                    )
 
-                    val progress = when {
-                        busState.isArmed -> busState.remainingSec.toFloat() / busState.totalSec.coerceAtLeast(1).toFloat()
-                        primaryDevice?.isConnected == true || busState.targetConnected -> 1f
-                        else -> 0f
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 15.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            val timerText = when {
+                                busState.isArmed -> "${busState.remainingSec}s"
+                                primaryDevice?.isConnected == true || busState.targetConnected -> "LOCKED"
+                                else -> "${settings.busModeTimeoutSec}s"
+                            }
+                            val statusText = when {
+                                busState.isArmed -> "HUNTING · 800MS POLL"
+                                primaryDevice?.isConnected == true || busState.targetConnected -> "CLAIMED · SECURE"
+                                else -> "READY FOR BUS"
+                            }
+                            LatchRollingText(
+                                text = timerText,
+                                style = LatchTypography.timerDigits,
+                                color = colors.inkPrimary
+                            )
+                            Text(
+                                text = statusText,
+                                style = LatchTypography.monoBadge,
+                                color = if (busState.isArmed) colors.signalRed else colors.inkSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        val progress = when {
+                            busState.isArmed -> busState.remainingSec.toFloat() / busState.totalSec.coerceAtLeast(1).toFloat()
+                            primaryDevice?.isConnected == true || busState.targetConnected -> 1f
+                            else -> 0f
+                        }
+                        LatchProgressBar(progress = progress, armed = busState.isArmed)
                     }
-                    LatchProgressBar(progress = progress, armed = busState.isArmed)
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
@@ -216,7 +241,7 @@ fun GuardScreen(
             }
         }
 
-        // KPI Strip
+        // KPI Strip with Rolling Digits
         item(key = "kpi_strip") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -232,7 +257,7 @@ fun GuardScreen(
                         color = colors.inkSecondary
                     )
                     Spacer(modifier = Modifier.height(6.dp))
-                    Text(
+                    LatchRollingText(
                         text = settings.claimedCount.toString(),
                         style = LatchTypography.kpiNum,
                         color = colors.inkPrimary
@@ -248,7 +273,7 @@ fun GuardScreen(
                         color = colors.inkSecondary
                     )
                     Spacer(modifier = Modifier.height(6.dp))
-                    Text(
+                    LatchRollingText(
                         text = settings.blockedCount.toString(),
                         style = LatchTypography.kpiNum,
                         color = colors.inkPrimary
@@ -292,7 +317,7 @@ fun GuardScreen(
             }
         }
 
-        // Latest Event Card (Compact Activity Preview)
+        // Latest Event Card
         item(key = "latest_event") {
             LatchCard {
                 Row(
@@ -314,11 +339,35 @@ fun GuardScreen(
 
                 val latest = settings.logs.firstOrNull()
                 if (latest == null) {
-                    Text(
-                        text = "No Bluetooth events logged yet. Star your earbuds in Devices and arm Bus Mode before opening the case.",
-                        style = LatchTypography.body,
-                        color = colors.inkMuted
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.HelpOutline,
+                                contentDescription = null,
+                                tint = colors.inkMuted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "New to LATCH? Tap Guide for the 30-second bus walkthrough.",
+                                style = LatchTypography.body,
+                                color = colors.inkSecondary
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        LatchSmallPillButton(
+                            text = "Guide",
+                            solid = true,
+                            onClick = onOpenTutorial
+                        )
+                    }
                 } else {
                     val isBlocked = latest.type == "blocked"
                     val tagText = when (latest.type) {
@@ -364,7 +413,7 @@ private fun WarningChipCard(
 ) {
     val colors = LocalLatchColors.current
     LatchCard(
-        cornerRadius = 16.dp,
+        cornerRadius = 18.dp,
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
         borderColor = colors.signalRed.copy(alpha = 0.65f)
     ) {

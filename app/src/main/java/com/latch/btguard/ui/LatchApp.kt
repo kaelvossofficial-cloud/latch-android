@@ -1,30 +1,47 @@
 package com.latch.btguard.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.automirrored.outlined.ListAlt
 import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.DarkMode
@@ -43,16 +60,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import com.latch.btguard.R
 import com.latch.btguard.service.IntruderBannerState
+import com.latch.btguard.ui.components.LatchAmbientBackdrop
 import com.latch.btguard.ui.components.LatchLedDot
 import com.latch.btguard.ui.components.LatchSmallPillButton
+import com.latch.btguard.ui.components.springClickable
 import com.latch.btguard.ui.screens.DevicesScreen
 import com.latch.btguard.ui.screens.GuardScreen
 import com.latch.btguard.ui.screens.LogsScreen
+import com.latch.btguard.ui.screens.OnboardingOverlay
 import com.latch.btguard.ui.screens.SettingsScreen
 import com.latch.btguard.ui.theme.LatchTheme
 import com.latch.btguard.ui.theme.LatchTypography
@@ -75,6 +98,7 @@ fun LatchApp(
 ) {
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsState()
+    val settingsLoaded by viewModel.settingsLoaded.collectAsState()
     val busState by viewModel.busState.collectAsState()
     val shizukuStatus by viewModel.shizukuStatus.collectAsState()
     val devices by viewModel.devices.collectAsState()
@@ -82,12 +106,14 @@ fun LatchApp(
     val banner by viewModel.intruderBanner.collectAsState()
 
     var activeTab by remember { mutableStateOf(LatchTab.GUARD) }
+    var manualTutorialOpen by remember { mutableStateOf(false) }
+
+    val showOnboarding = manualTutorialOpen || (settingsLoaded && !settings.onboardingCompleted)
 
     LaunchedEffect(settings.darkOledTheme) {
         onThemeChanged(settings.darkOledTheme)
     }
 
-    // Auto-dismiss transient heads-up banner after 7s
     LaunchedEffect(banner?.timestampMs) {
         if (banner != null) {
             delay(7_000L)
@@ -105,10 +131,16 @@ fun LatchApp(
             modifier = Modifier
                 .fillMaxSize()
                 .background(colors.bgCanvas)
-                .windowInsetsPadding(WindowInsets.statusBars)
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                // Top App Header
+            // Ambient Liquid Glass Light & Dot-Matrix Backdrop
+            LatchAmbientBackdrop(armed = busState.isArmed)
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.statusBars)
+            ) {
+                // Top App Header with Custom Twin-Earbud Logo & Liquid Glass Controls
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -118,52 +150,71 @@ fun LatchApp(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(9.dp)
                     ) {
-                        LatchLedDot(
-                            armed = busState.isArmed,
-                            connected = settings.guardEnabled
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.Black)
+                                .border(
+                                    1.dp,
+                                    Brush.linearGradient(listOf(colors.glassRimStart, colors.glassRimEnd)),
+                                    RoundedCornerShape(10.dp)
+                                )
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.ic_latch_brand),
+                                contentDescription = "LATCH",
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                         Text(
                             text = "LATCH.",
                             style = LatchTypography.wordmark,
                             color = colors.inkPrimary
                         )
+                        LatchLedDot(
+                            armed = busState.isArmed,
+                            connected = settings.guardEnabled,
+                            size = 7.dp
+                        )
                     }
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
-                        // Quick Dark OLED / Light Alabaster toggle
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .background(colors.bgCard)
-                                .border(1.dp, colors.borderHairline, CircleShape)
-                                .clickable { viewModel.setDarkOledTheme(!settings.darkOledTheme) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (settings.darkOledTheme) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
-                                contentDescription = "Switch OLED / Light theme",
-                                tint = colors.inkPrimary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
+                        // Visual How-To Tutorial Trigger
+                        GlassHeaderIconButton(
+                            icon = Icons.AutoMirrored.Outlined.HelpOutline,
+                            contentDescription = "How to use LATCH",
+                            onClick = { manualTutorialOpen = true }
+                        )
+
+                        // Dark OLED / Light Alabaster toggle
+                        GlassHeaderIconButton(
+                            icon = if (settings.darkOledTheme) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                            contentDescription = "Switch OLED / Light theme",
+                            onClick = { viewModel.setDarkOledTheme(!settings.darkOledTheme) }
+                        )
 
                         // Shizuku Mode Pill (AUTO-KICK vs ALERT-ONLY)
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(colors.bgCard)
+                                .background(colors.glassSurface)
                                 .border(
                                     1.dp,
-                                    if (autoKickActive) colors.borderStrong else colors.borderHairline,
+                                    Brush.linearGradient(
+                                        listOf(
+                                            if (autoKickActive) colors.signalRed.copy(alpha = 0.7f) else colors.glassRimStart,
+                                            colors.glassRimEnd
+                                        )
+                                    ),
                                     CircleShape
                                 )
-                                .clickable {
+                                .springClickable(pressedScale = 0.93f) {
                                     if (!shizukuStatus.isReady) {
                                         viewModel.requestShizukuBinding()
                                         activeTab = LatchTab.SETUP
@@ -182,67 +233,90 @@ fun LatchApp(
                     }
                 }
 
-                // Active Tab Content
+                // Fluid Directional Tab Transitions
                 Box(modifier = Modifier.weight(1f)) {
-                    when (activeTab) {
-                        LatchTab.GUARD -> GuardScreen(
-                            settings = settings,
-                            busState = busState,
-                            shizukuStatus = shizukuStatus,
-                            health = health,
-                            primaryDevice = primaryDevice,
-                            onToggleBusMode = { viewModel.toggleBusMode() },
-                            onToggleGuard = { viewModel.setGuardEnabled(it) },
-                            onOpenDevices = { activeTab = LatchTab.DEVICES },
-                            onOpenLogs = { activeTab = LatchTab.LOGS },
-                            onRequestPermissions = onRequestPermissions,
-                            onFixBatteryOptimization = { OemShortcuts.openBatteryOptimizationExemption(context) }
-                        )
+                    AnimatedContent(
+                        targetState = activeTab,
+                        transitionSpec = {
+                            val forward = targetState.ordinal > initialState.ordinal
+                            val slideIn = slideInHorizontally(
+                                animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f)
+                            ) { fullWidth -> if (forward) fullWidth / 5 else -fullWidth / 5 }
+                            val slideOut = slideOutHorizontally(
+                                animationSpec = tween(180)
+                            ) { fullWidth -> if (forward) -fullWidth / 7 else fullWidth / 7 }
+                            (slideIn + fadeIn(tween(220))) togetherWith (slideOut + fadeOut(tween(150)))
+                        },
+                        label = "tabTransition"
+                    ) { tab ->
+                        when (tab) {
+                            LatchTab.GUARD -> GuardScreen(
+                                settings = settings,
+                                busState = busState,
+                                shizukuStatus = shizukuStatus,
+                                health = health,
+                                primaryDevice = primaryDevice,
+                                onToggleBusMode = { viewModel.toggleBusMode() },
+                                onToggleGuard = { viewModel.setGuardEnabled(it) },
+                                onOpenDevices = { activeTab = LatchTab.DEVICES },
+                                onOpenLogs = { activeTab = LatchTab.LOGS },
+                                onOpenTutorial = { manualTutorialOpen = true },
+                                onRequestPermissions = onRequestPermissions,
+                                onFixBatteryOptimization = { OemShortcuts.openBatteryOptimizationExemption(context) }
+                            )
 
-                        LatchTab.DEVICES -> DevicesScreen(
-                            devices = devices,
-                            hasBtPermission = health.hasBluetoothPermissions,
-                            onStarDevice = { viewModel.setPrimaryTarget(it) },
-                            onToggleTrust = { mac, trusted -> viewModel.setDeviceTrusted(mac, trusted) },
-                            onAddManualDevice = { name, mac -> viewModel.addManualDevice(name, mac) },
-                            onRefresh = { viewModel.refreshAll() },
-                            onOpenBtSettings = { OemShortcuts.openBluetoothSettings(context) },
-                            onRequestPermission = onRequestPermissions
-                        )
+                            LatchTab.DEVICES -> DevicesScreen(
+                                devices = devices,
+                                hasBtPermission = health.hasBluetoothPermissions,
+                                onStarDevice = { viewModel.setPrimaryTarget(it) },
+                                onToggleTrust = { mac, trusted -> viewModel.setDeviceTrusted(mac, trusted) },
+                                onAddManualDevice = { name, mac -> viewModel.addManualDevice(name, mac) },
+                                onRefresh = { viewModel.refreshAll() },
+                                onOpenBtSettings = { OemShortcuts.openBluetoothSettings(context) },
+                                onRequestPermission = onRequestPermissions
+                            )
 
-                        LatchTab.LOGS -> LogsScreen(
-                            logs = settings.logs,
-                            trustedMacs = settings.trustedMacs,
-                            onTrustFromLog = { name, mac -> viewModel.trustFromLog(name, mac) },
-                            onClearLogs = { viewModel.clearLogs() }
-                        )
+                            LatchTab.LOGS -> LogsScreen(
+                                logs = settings.logs,
+                                trustedMacs = settings.trustedMacs,
+                                onTrustFromLog = { name, mac -> viewModel.trustFromLog(name, mac) },
+                                onClearLogs = { viewModel.clearLogs() }
+                            )
 
-                        LatchTab.SETUP -> SettingsScreen(
-                            settings = settings,
-                            shizukuStatus = shizukuStatus,
-                            health = health,
-                            onTimeoutChange = { viewModel.setBusModeTimeout(it) },
-                            onPreferShizukuChange = { viewModel.setPreferShizuku(it) },
-                            onRequestShizuku = { viewModel.requestShizukuBinding() },
-                            onOpenBatteryExemption = { OemShortcuts.openBatteryOptimizationExemption(context) },
-                            onOpenAutoLaunch = { OemShortcuts.openRealmeAutoLaunch(context) },
-                            onHapticsChange = { viewModel.setHapticsEnabled(it) },
-                            onIdleOffChange = { viewModel.setIdleOffMin(it) },
-                            onThemeChange = { viewModel.setDarkOledTheme(it) },
-                            onTestIntruderAlert = { viewModel.triggerTestIntruderAlert() },
-                            onOpenBtSettings = { OemShortcuts.openBluetoothSettings(context) }
-                        )
+                            LatchTab.SETUP -> SettingsScreen(
+                                settings = settings,
+                                shizukuStatus = shizukuStatus,
+                                health = health,
+                                onTimeoutChange = { viewModel.setBusModeTimeout(it) },
+                                onPreferShizukuChange = { viewModel.setPreferShizuku(it) },
+                                onRequestShizuku = { viewModel.requestShizukuBinding() },
+                                onOpenBatteryExemption = { OemShortcuts.openBatteryOptimizationExemption(context) },
+                                onOpenAutoLaunch = { OemShortcuts.openRealmeAutoLaunch(context) },
+                                onHapticsChange = { viewModel.setHapticsEnabled(it) },
+                                onIdleOffChange = { viewModel.setIdleOffMin(it) },
+                                onThemeChange = { viewModel.setDarkOledTheme(it) },
+                                onOpenTutorial = { manualTutorialOpen = true },
+                                onTestIntruderAlert = { viewModel.triggerTestIntruderAlert() },
+                                onOpenBtSettings = { OemShortcuts.openBluetoothSettings(context) }
+                            )
+                        }
                     }
                 }
             }
 
-            // Heads-Up Overlay Banner
+            // iOS Dynamic Island-style Liquid Glass Heads-Up Overlay
             AnimatedVisibility(
-                visible = banner != null,
-                enter = slideInVertically { -it } + fadeIn(),
-                exit = slideOutVertically { -it } + fadeOut(),
+                visible = banner != null && !showOnboarding,
+                enter = slideInVertically(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                ) { -it } + scaleIn(initialScale = 0.92f) + fadeIn(tween(180)),
+                exit = slideOutVertically { -it } + scaleOut(targetScale = 0.94f) + fadeOut(tween(160)),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
+                    .windowInsetsPadding(WindowInsets.statusBars)
                     .padding(horizontal = 12.dp, vertical = 10.dp)
             ) {
                 banner?.let { currentBanner ->
@@ -255,7 +329,7 @@ fun LatchApp(
                 }
             }
 
-            // Detached Floating Bottom Dock
+            // Detached Liquid Glass Floating Bottom Dock with Spring-Gliding Pill
             LatchBottomDock(
                 activeTab = activeTab,
                 onSelectTab = { activeTab = it },
@@ -264,7 +338,55 @@ fun LatchApp(
                     .navigationBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 14.dp)
             )
+
+            // Visual Interactive Onboarding Tutorial Overlay
+            AnimatedVisibility(
+                visible = showOnboarding,
+                enter = fadeIn(tween(240)) + scaleIn(initialScale = 0.97f),
+                exit = fadeOut(tween(220)) + scaleOut(targetScale = 1.02f)
+            ) {
+                OnboardingOverlay(
+                    health = health,
+                    shizukuStatus = shizukuStatus,
+                    onRequestPermissions = onRequestPermissions,
+                    onOpenBatteryExemption = { OemShortcuts.openBatteryOptimizationExemption(context) },
+                    onRequestShizuku = { viewModel.requestShizukuBinding() },
+                    onFinish = {
+                        manualTutorialOpen = false
+                        viewModel.setOnboardingCompleted(true)
+                    }
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun GlassHeaderIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit
+) {
+    val colors = LocalLatchColors.current
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(colors.glassSurface)
+            .border(
+                1.dp,
+                Brush.linearGradient(listOf(colors.glassRimStart, colors.glassRimEnd)),
+                CircleShape
+            )
+            .springClickable(pressedScale = 0.90f, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = colors.inkPrimary,
+            modifier = Modifier.size(16.dp)
+        )
     }
 }
 
@@ -276,14 +398,21 @@ private fun HeadsUpBannerOverlay(
     onTrustForever: () -> Unit
 ) {
     val colors = LocalLatchColors.current
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(24.dp)
+    val rim = if (banner.showActions) {
+        Brush.linearGradient(listOf(colors.signalRed.copy(alpha = 0.9f), colors.glassRimMid, colors.signalRed.copy(alpha = 0.45f)))
+    } else {
+        Brush.linearGradient(listOf(colors.glassRimStart, colors.glassRimMid, colors.glassRimEnd))
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(colors.bgElevated)
-            .border(1.dp, colors.borderStrong, shape)
-            .padding(14.dp),
+            .background(colors.glassDock)
+            .background(Brush.verticalGradient(listOf(colors.glassSheenTop, Color.Transparent)))
+            .border(1.dp, rim, shape)
+            .padding(15.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(
@@ -296,7 +425,7 @@ private fun HeadsUpBannerOverlay(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                LatchLedDot(armed = banner.showActions, connected = !banner.showActions)
+                LatchLedDot(armed = banner.showActions, connected = !banner.showActions, size = 9.dp)
                 Text(
                     text = banner.title,
                     style = LatchTypography.itemTitle,
@@ -335,42 +464,86 @@ private fun LatchBottomDock(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalLatchColors.current
-    Row(
+    val tabs = LatchTab.entries
+
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(60.dp)
+            .height(64.dp)
             .clip(CircleShape)
-            .background(colors.bgCard)
-            .border(1.dp, colors.borderHairline, CircleShape)
-            .padding(5.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+            .background(colors.glassDock)
+            .background(Brush.verticalGradient(listOf(colors.glassSheenTop, Color.Transparent)))
+            .border(
+                width = 1.dp,
+                brush = Brush.linearGradient(
+                    listOf(colors.glassRimStart, colors.glassRimMid, colors.glassRimEnd)
+                ),
+                shape = CircleShape
+            )
+            .padding(5.dp)
     ) {
-        LatchTab.entries.forEach { tab ->
-            val selected = tab == activeTab
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxSize()
-                    .clip(CircleShape)
-                    .background(if (selected) colors.invBg else Color.Transparent)
-                    .clickable { onSelectTab(tab) },
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+        val tabWidth = maxWidth / tabs.size
+        val pillOffset by animateDpAsState(
+            targetValue = tabWidth * activeTab.ordinal,
+            animationSpec = spring(
+                dampingRatio = 0.72f,
+                stiffness = 380f
+            ),
+            label = "dockLiquidPillOffset"
+        )
+
+        // Gliding Liquid Glass Active Pill
+        Box(
+            modifier = Modifier
+                .offset(x = pillOffset)
+                .width(tabWidth)
+                .fillMaxHeight()
+                .clip(CircleShape)
+                .background(colors.invBg)
+        )
+
+        Row(modifier = Modifier.fillMaxSize()) {
+            tabs.forEach { tab ->
+                val selected = tab == activeTab
+                val fg by animateColorAsState(
+                    targetValue = if (selected) colors.invInk else colors.inkSecondary,
+                    animationSpec = tween(200),
+                    label = "dockItemFg"
+                )
+                val iconLift by animateDpAsState(
+                    targetValue = if (selected) (-1).dp else 0.dp,
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                    label = "dockIconLift"
+                )
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(CircleShape)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onSelectTab(tab) },
+                    contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = tab.icon,
-                        contentDescription = tab.label,
-                        tint = if (selected) colors.invInk else colors.inkSecondary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = tab.label.uppercase(),
-                        style = LatchTypography.monoBadge,
-                        color = if (selected) colors.invInk else colors.inkSecondary
-                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier.offset(y = iconLift)
+                    ) {
+                        Icon(
+                            imageVector = tab.icon,
+                            contentDescription = tab.label,
+                            tint = fg,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Text(
+                            text = tab.label.uppercase(),
+                            style = LatchTypography.monoBadge,
+                            color = fg
+                        )
+                    }
                 }
             }
         }

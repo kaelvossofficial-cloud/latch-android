@@ -1,17 +1,27 @@
 package com.latch.btguard.ui.screens
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import com.latch.btguard.BuildConfig
+import com.latch.btguard.R
 import com.latch.btguard.data.LatchSettingsState
 import com.latch.btguard.engine.ShizukuStatus
 import com.latch.btguard.ui.SystemHealthState
@@ -36,6 +46,7 @@ fun SettingsScreen(
     onHapticsChange: (Boolean) -> Unit,
     onIdleOffChange: (Int) -> Unit,
     onThemeChange: (Boolean) -> Unit,
+    onOpenTutorial: () -> Unit,
     onTestIntruderAlert: () -> Unit,
     onOpenBtSettings: () -> Unit
 ) {
@@ -48,9 +59,45 @@ fun SettingsScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 104.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // Visual Guide & Walkthrough Card
+        item(key = "guide_card") {
+            LatchCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "HOW TO USE LATCH",
+                            style = LatchTypography.microHeader,
+                            color = colors.inkSecondary
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Visual Walkthrough & Setup Guide",
+                            style = LatchTypography.itemTitle,
+                            color = colors.inkPrimary
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Bus Mode flow, Quick Settings tile, and 60s Shizuku guide.",
+                            style = LatchTypography.body,
+                            color = colors.inkSecondary
+                        )
+                    }
+                    LatchSmallPillButton(
+                        text = "Open Guide",
+                        solid = true,
+                        onClick = onOpenTutorial
+                    )
+                }
+            }
+        }
+
         // Bus Mode Window
         item(key = "bus_window") {
             LatchCard {
@@ -63,7 +110,7 @@ fun SettingsScreen(
                 LatchSegmentedControl(
                     options = listOf("30s", "45s", "60s"),
                     selectedIndex = timeoutIndex,
-                    containerColor = colors.bgRecessed,
+                    containerColor = colors.glassRecessed,
                     onSelect = { idx -> onTimeoutChange(timeoutOptions[idx]) }
                 )
             }
@@ -146,7 +193,7 @@ fun SettingsScreen(
         item(key = "appearance") {
             LatchCard {
                 Text(
-                    text = "SURFACE THEME",
+                    text = "SURFACE THEME · LIQUID GLASS",
                     style = LatchTypography.microHeader,
                     color = colors.inkSecondary
                 )
@@ -154,7 +201,7 @@ fun SettingsScreen(
                 LatchSegmentedControl(
                     options = listOf("Dark OLED", "Light Alabaster"),
                     selectedIndex = if (settings.darkOledTheme) 0 else 1,
-                    containerColor = colors.bgRecessed,
+                    containerColor = colors.glassRecessed,
                     onSelect = { idx -> onThemeChange(idx == 0) }
                 )
             }
@@ -172,7 +219,7 @@ fun SettingsScreen(
                 LatchSegmentedControl(
                     options = listOf("Off", "2 Min", "5 Min"),
                     selectedIndex = idleIndex,
-                    containerColor = colors.bgRecessed,
+                    containerColor = colors.glassRecessed,
                     onSelect = { idx -> onIdleOffChange(idleOptions[idx]) }
                 )
             }
@@ -202,6 +249,41 @@ fun SettingsScreen(
                         onClick = onOpenBtSettings,
                         modifier = Modifier.weight(1f)
                     )
+                }
+            }
+        }
+
+        // Brand Hardware Badge Footer
+        item(key = "brand_footer") {
+            LatchCard(
+                cornerRadius = 18.dp,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_latch_brand),
+                        contentDescription = "LATCH Logo",
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(1.dp, colors.borderHairline, RoundedCornerShape(10.dp))
+                    )
+                    Column {
+                        Text(
+                            text = "LATCH. v${BuildConfig.VERSION_NAME}",
+                            style = LatchTypography.itemTitle,
+                            color = colors.inkPrimary
+                        )
+                        Text(
+                            text = "Bluetooth Bus Mode & Whitelist Guard",
+                            style = LatchTypography.monoSub,
+                            color = colors.inkSecondary
+                        )
+                    }
                 }
             }
         }

@@ -1,21 +1,35 @@
-# LATCH.
+<p align="center">
+  <img src="assets/latch-logo.png" width="128" height="128" alt="LATCH. Logo" />
+</p>
 
-Industrial monochrome OLED Android utility designed to claim your earbuds in under a second on a crowded bus and block unapproved Bluetooth devices from connecting to your phone.
+<h1 align="center">LATCH.</h1>
+
+<p align="center">
+  Industrial monochrome OLED + Liquid Glass Android utility designed to claim your earbuds in under a second on a crowded bus and block unapproved Bluetooth devices from connecting to your phone.
+</p>
 
 ## Download APK
 
-Grab the latest installable APK directly from **[GitHub Releases](https://github.com/kaelvossofficial-cloud/latch-android/releases/latest)**.
+Grab the latest installable signed APK directly from **[GitHub Releases](https://github.com/kaelvossofficial-cloud/latch-android/releases/latest)**.
 
-## Features
+## How to Use
 
-- **Quick Settings Tile (`BusModeTileService`)**: Add **LATCH Bus Mode** to your Android / Realme UI notification shade. Tap once right before opening your earbud case; subtitle updates live (`Armed · 38s` → `Claimed`).
-- **Fast-Claim Loop (`BusModeService`)**: Short-lived `connectedDevice` foreground service polling your starred primary earbuds every `800ms` until audio latches or the bus window (`30s` / `45s` / `60s`) expires, then auto-stops with a crisp haptic tick.
-- **Whitelist Firewall (`BtGuardReceiver` + `GuardStandbyService`)**: Monitors `ACTION_ACL_CONNECTED`, `A2DP`/`HFP` connection changes, and `ACTION_PAIRING_REQUEST` against your Jetpack DataStore MAC whitelist.
-- **Shizuku Auto-Kick + Alert-Only Fallback (`BtController`)**:
-  - **Auto-Kick (Shizuku enabled, zero root)**: Runs a shell-UID AIDL `UserService` (`LatchShizukuUserService`) to call privileged A2DP/HFP `connect` and `disconnect` (`<200ms`).
-  - **Alert-Only (No Shizuku)**: Runs as an instant vibrating heads-up watchdog with **Approve Once**, **Trust Forever**, and **BT Settings** one-tap actions.
-- **Monochrome Hardware-Utility UI**: `#000000` Dark OLED & `#F4F4F2` Light Alabaster toggle, `1dp` hairlines, bundled `Doto` + `Space Grotesk` + `JetBrains Mono` typography, and `#D71921` Signal Red reserved exclusively for armed Bus Mode and unknown-device alerts.
-- **Realme UI / ColorOS Shortcuts**: Built-in 1-tap Battery Optimization Exemption and Auto-Launch shortcuts in **Setup**.
+1. **Complete the In-App Visual Walkthrough**: On first launch (or anytime via the `?` icon in the top bar / **Setup → Open Guide**), swipe through the 4-step interactive guide and tap through the live checklist (**Bluetooth & Alerts**, **Battery Exemption**, and optional **Shizuku**).
+2. **Star Your Primary Earbuds**: Open the **Devices** tab and tap the **★ Star** button next to your earbuds — LATCH automatically adds them to your Trusted Whitelist and sets them as the Bus Mode target.
+3. **Add the Quick Settings Tile**: Swipe down twice from your notification shade → tap **Edit** → drag **LATCH Bus Mode** to your top tiles.
+4. **Beat the Bus Race**: Tap **LATCH Bus Mode** (from Quick Settings or the **Guard** tab) **right before opening your earbud case**. LATCH polls your starred earbuds every `800ms`, locks A2DP/HFP audio in `<1s`, fires a crisp haptic tick, and auto-stops to save battery.
+5. **Whitelist Firewall & Auto-Kick**:
+   - **With Shizuku (Auto-Kick, zero root)**: Install [Shizuku](https://shizuku.rikka.app/), start it once via **Wireless Debugging**, then tap **Grant** in LATCH Setup. Unknown devices are disconnected silently in `<200ms` with one-tap **Approve Once (30m)** or **Trust Forever**.
+   - **Without Shizuku (Alert-Only Fallback)**: Works out-of-the-box — fires a vibrating heads-up notification with **BT Settings**, **Approve Once**, and **Trust Forever**.
+6. **Realme UI / ColorOS Tip**: In **Setup**, tap **Fix** on **Realme Battery Exemption** and **Open** on **ColorOS / Realme Auto-Launch** so the OS never stops the whitelist receiver in the background.
+
+## Highlights
+
+- **Monochrome OLED + iOS-style Liquid Glass UI**: Frosted translucent surfaces, specular refraction rims, ambient breathing light, gliding spring-physics bottom dock & segmented pills, rolling dot-matrix countdown digits, and Dark OLED (`#000000`) / Light Alabaster (`#F4F4F2`) themes.
+- **4-Page Interactive Visual Onboarding**: Built-in animated tutorial + live permission & battery readiness checklist.
+- **Quick Settings Tile (`BusModeTileService`)**: Live countdown subtitle (`Armed · 38s` → `Claimed`).
+- **800ms Fast-Claim Service (`BusModeService`)**: Short-lived `connectedDevice` foreground service (`30s` / `45s` / `60s` window).
+- **Whitelist Receiver (`BtGuardReceiver` + `GuardStandbyService`)**: Enforces trusted MACs on `ACL_CONNECTED`, `A2DP`/`HFP`, and `PAIRING_REQUEST`.
 
 ## Build Locally
 
