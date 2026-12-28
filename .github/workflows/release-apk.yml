@@ -1,0 +1,91 @@
+name: Build & Release LATCH APK
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional GitHub Release tag (e.g. v1.0.0). Leave empty to only upload workflow artifacts.'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run Unit Tests
+        run: ./gradlew testDebugUnitTest --stacktrace
+
+      - name: Build Signed Release & Debug APKs
+        run: ./gradlew assembleRelease assembleDebug --stacktrace
+
+      - name: Prepare APK Filenames
+        id: apks
+        run: |
+          mkdir -p dist
+          TAG_NAME="${GITHUB_REF_NAME}"
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" && -n "${{ inputs.release_tag }}" ]]; then
+            TAG_NAME="${{ inputs.release_tag }}"
+          fi
+          if [[ "$TAG_NAME" == v* ]]; then
+            SUFFIX="$TAG_NAME"
+          else
+            SUFFIX="v1.0.0-${GITHUB_SHA::7}"
+          fi
+          cp app/build/outputs/apk/release/app-release.apk "dist/LATCH-${SUFFIX}-release.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/LATCH-${SUFFIX}-debug.apk"
+          echo "tag=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+          echo "release_apk=dist/LATCH-${SUFFIX}-release.apk" >> "$GITHUB_OUTPUT"
+          echo "debug_apk=dist/LATCH-${SUFFIX}-debug.apk" >> "$GITHUB_OUTPUT"
+          ls -lh dist/
+
+      - name: Upload APK Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: latch-apks-${{ steps.apks.outputs.tag }}
+          path: dist/*.apk
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.apks.outputs.tag }}
+          name: "LATCH. ${{ steps.apks.outputs.tag }}"
+          generate_release_notes: true
+          make_latest: true
+          body: |
+            ## LATCH. — Bluetooth Bus Mode & Whitelist Guard
+
+            Industrial monochrome OLED Android utility (`#000000` Dark OLED / `#F4F4F2` Light Alabaster) designed to claim your earbuds in under a second on a crowded bus and block unapproved Bluetooth devices from connecting.
+
+            ### Instant Download
+            Download **`LATCH-${{ steps.apks.outputs.tag }}-release.apk`** below and tap to install on Android 10–15.
+
+            ### Highlights
+            - **Quick Settings Tile (`LATCH Bus Mode`)**: Tap once before opening your earbud case; shows live countdown (`Armed · 45s` → `Claimed`).
+            - **800ms Fast-Claim Foreground Service (`BusModeService`)**: Polls your starred primary earbuds and auto-stops on claim or timeout (`30s` / `45s` / `60s`) with haptic confirmation.
+            - **Whitelist Firewall (`BtGuardReceiver` + `GuardStandbyService`)**: Enforces your trusted MAC list on `ACL_CONNECTED`, `A2DP`/`HFP`, and `PAIRING_REQUEST`.
+            - **Shizuku Auto-Kick + Alert-Only Fallback**: Unlocks sub-200ms silent disconnection & fast-claim with Shizuku (zero root), or runs cleanly in Alert-Only mode with vibrating heads-up notifications (`Approve Once` / `Trust Forever` / `BT Settings`).
+            - **Realme UI / ColorOS Ready**: Built-in 1-tap Battery Optimization Exemption and Auto-Launch shortcuts in Setup.
+          files: |
+            ${{ steps.apks.outputs.release_apk }}
+            ${{ steps.apks.outputs.debug_apk }}

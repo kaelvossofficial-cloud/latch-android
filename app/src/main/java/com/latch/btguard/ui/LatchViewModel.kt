@@ -1,0 +1,335 @@
+package com.latch.btguard.ui
+
+import android.annotation.SuppressLint
+import android.app.Application
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
+import android.content.Context
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.latch.btguard.data.LatchSettingsState
+import com.latch.btguard.data.WhitelistStore
+import com.latch.btguard.engine.BtControllerFactory
+import com.latch.btguard.engine.ShizukuBridge
+import com.latch.btguard.engine.ShizukuStatus
+import com.latch.btguard.service.BusModeRuntimeState
+import com.latch.btguard.service.BusModeService
+import com.latch.btguard.service.BusModeStateHolder
+import com.latch.btguard.service.GuardStandbyService
+import com.latch.btguard.service.IntruderBannerState
+import com.latch.btguard.util.HapticsHelper
+import com.latch.btguard.util.NotificationHelper
+import com.latch.btguard.util.OemShortcuts
+import com.latch.btguard.util.PermissionHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.util.Locale
+
+data class BtDeviceItem(
+    val name: String,
+    val macAddress: String,
+    val isBonded: Boolean,
+    val isConnected: Boolean,
+    val isTrusted: Boolean,
+    val isPrimary: Boolean
+)
+
+data class SystemHealthState(
+    val hasBluetoothPermissions: Boolean = false,
+    val hasNotificationPermission: Boolean = false,
+    val isBluetoothEnabled: Boolean = false,
+    val isBatteryExempt: Boolean = false
+)
+
+class LatchViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val appContext = application.applicationContext
+    private val store = WhitelistStore(appContext)
+    private val haptics = HapticsHelper(appContext)
+
+    val settings: StateFlow<LatchSettingsState> = store.stateFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = LatchSettingsState()
+    )
+
+    val busState: StateFlow<BusModeRuntimeState> = BusModeStateHolder.busState
+    val intruderBanner: StateFlow<IntruderBannerState?> = BusModeStateHolder.intruderBanner
+    val shizukuStatus: StateFlow<ShizukuStatus> = ShizukuBridge.status
+
+    private val _devices = MutableStateFlow<List<BtDeviceItem>>(emptyList())
+    val devices: StateFlow<List<BtDeviceItem>> = _devices.asStateFlow()
+
+    private val _health = MutableStateFlow(SystemHealthState())
+    val health: StateFlow<SystemHealthState> = _health.asStateFlow()
+
+    init {
+        ShizukuBridge.init()
+        viewModelScope.launch {
+            settings.collect { st ->
+                refreshSystemHealthAndDevices(st)
+                if (!busState.value.isArmed) {
+                    BusModeStateHolder.updateBusState {
+                        it.copy(
+                            remainingSec = st.busModeTimeoutSec,
+                            totalSec = st.busModeTimeoutSec
+                        )
+                    }
+                }
+                GuardStandbyService.sync(appContext, st.guardEnabled)
+            }
+        }
+    }
+
+    fun refreshAll() {
+        ShizukuBridge.refreshStatus()
+        viewModelScope.launch {
+            refreshSystemHealthAndDevices(settings.value)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private suspend fun refreshSystemHealthAndDevices(st: LatchSettingsState) {
+        val hasBt = PermissionHelper.hasAllCorePermissions(appContext)
+        val hasNotif = PermissionHelper.hasNotifications(appContext)
+        val btManager = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        val adapter = btManager?.adapter
+        val btEnabled = runCatching { adapter?.isEnabled == true }.getOrDefault(false)
+        val batteryExempt = OemShortcuts.isIgnoringBatteryOptimizations(appContext)
+
+        _health.value = SystemHealthState(
+            hasBluetoothPermissions = hasBt,
+            hasNotificationPermission = hasNotif,
+            isBluetoothEnabled = btEnabled,
+            isBatteryExempt = batteryExempt
+        )
+
+        val result = linkedMapOf<String, BtDeviceItem>()
+        if (hasBt && adapter != null) {
+            val standard = BtControllerFactory.getStandard(appContext)
+            standard.warmUpProfiles()
+            val bonded: Set<BluetoothDevice> = runCatching { adapter.bondedDevices }.getOrNull().orEmpty()
+            for (dev in bonded) {
+                val mac = dev.address?.uppercase(Locale.US) ?: continue
+                val name = runCatching { dev.name }.getOrNull()?.takeIf { it.isNotBlank() } ?: mac
+                val connected = standard.isAudioConnected(dev)
+                val isPrimary = mac.equals(st.primaryTargetMac, ignoreCase = true)
+                val isTrusted = st.trustedMacs.any { it.equals(mac, ignoreCase = true) }
+                result[mac] = BtDeviceItem(
+                    name = name,
+                    macAddress = mac,
+                    isBonded = true,
+                    isConnected = connected,
+                    isTrusted = isTrusted,
+                    isPrimary = isPrimary
+                )
+                if (isPrimary && !busState.value.isArmed) {
+                    BusModeStateHolder.updateBusState {
+                        it.copy(
+                            targetName = name,
+                            targetMac = mac,
+                            targetConnected = connected,
+                            statusText = if (connected) "CLAIMED · AUDIO SECURE" else "READY FOR BUS"
+                        )
+                    }
+                }
+            }
+        }
+
+        for (manual in st.manualDevices) {
+            val mac = manual.macAddress.uppercase(Locale.US)
+            if (!result.containsKey(mac)) {
+                val isPrimary = mac.equals(st.primaryTargetMac, ignoreCase = true)
+                val isTrusted = st.trustedMacs.any { it.equals(mac, ignoreCase = true) }
+                result[mac] = BtDeviceItem(
+                    name = manual.name,
+                    macAddress = mac,
+                    isBonded = false,
+                    isConnected = false,
+                    isTrusted = isTrusted,
+                    isPrimary = isPrimary
+                )
+            }
+        }
+
+        // Auto-select first bonded device as primary target if none selected yet
+        val sorted = result.values.sortedWith(
+            compareByDescending<BtDeviceItem> { it.isPrimary }
+                .thenByDescending { it.isConnected }
+                .thenByDescending { it.isTrusted }
+                .thenBy { it.name.lowercase(Locale.US) }
+        )
+        _devices.value = sorted
+    }
+
+    fun toggleBusMode() {
+        haptics.tickClick(settings.value.hapticsEnabled)
+        if (busState.value.isArmed) {
+            BusModeService.stop(appContext)
+        } else {
+            val st = settings.value
+            val targetMac = st.primaryTargetMac ?: _devices.value.firstOrNull()?.macAddress
+            if (targetMac != null && st.primaryTargetMac == null) {
+                viewModelScope.launch { store.setPrimaryTarget(targetMac) }
+            }
+            BusModeService.start(appContext, targetMac, st.busModeTimeoutSec)
+        }
+    }
+
+    fun setGuardEnabled(enabled: Boolean) {
+        haptics.tickClick(settings.value.hapticsEnabled)
+        viewModelScope.launch {
+            store.setGuardEnabled(enabled)
+            GuardStandbyService.sync(appContext, enabled)
+        }
+    }
+
+    fun setPreferShizuku(enabled: Boolean) {
+        haptics.tickClick(settings.value.hapticsEnabled)
+        viewModelScope.launch {
+            store.setPreferShizuku(enabled)
+            if (enabled) {
+                ShizukuBridge.requestPermission()
+            }
+        }
+    }
+
+    fun requestShizukuBinding(): Boolean {
+        haptics.tickClick(settings.value.hapticsEnabled)
+        return ShizukuBridge.requestPermission()
+    }
+
+    fun setHapticsEnabled(enabled: Boolean) {
+        if (enabled) haptics.tickClick(true)
+        viewModelScope.launch { store.setHapticsEnabled(enabled) }
+    }
+
+    fun setBusModeTimeout(seconds: Int) {
+        haptics.tickClick(settings.value.hapticsEnabled)
+        viewModelScope.launch { store.setBusModeTimeout(seconds) }
+    }
+
+    fun setIdleOffMin(minutes: Int) {
+        haptics.tickClick(settings.value.hapticsEnabled)
+        viewModelScope.launch { store.setIdleOffMin(minutes) }
+    }
+
+    fun setDarkOledTheme(dark: Boolean) {
+        haptics.tickClick(settings.value.hapticsEnabled)
+        viewModelScope.launch { store.setDarkOledTheme(dark) }
+    }
+
+    fun setPrimaryTarget(mac: String) {
+        haptics.tickClick(settings.value.hapticsEnabled)
+        viewModelScope.launch {
+            store.setPrimaryTarget(mac)
+        }
+    }
+
+    fun setDeviceTrusted(mac: String, trusted: Boolean) {
+        haptics.tickClick(settings.value.hapticsEnabled)
+        viewModelScope.launch {
+            store.setTrusted(mac, trusted)
+        }
+    }
+
+    fun addManualDevice(name: String, macInput: String) {
+        val cleanName = name.trim()
+        val cleanMac = macInput.trim().uppercase(Locale.US)
+        if (cleanName.isBlank() || !MAC_REGEX.matches(cleanMac)) return
+        haptics.tickClick(settings.value.hapticsEnabled)
+        viewModelScope.launch {
+            store.addManualDevice(cleanName, cleanMac)
+        }
+    }
+
+    fun trustFromLog(name: String, mac: String) {
+        haptics.tickClick(settings.value.hapticsEnabled)
+        viewModelScope.launch {
+            store.addManualDevice(name, mac)
+            store.appendLog(
+                type = "claimed",
+                deviceName = name,
+                macAddress = mac,
+                detail = "Added to Trusted Whitelist"
+            )
+        }
+    }
+
+    fun approveOnceBanner(name: String, mac: String) {
+        haptics.tickClick(settings.value.hapticsEnabled)
+        viewModelScope.launch {
+            store.approveOnce(mac, name)
+            BusModeStateHolder.dismissBanner()
+        }
+    }
+
+    fun trustForeverBanner(name: String, mac: String) {
+        haptics.tickClick(settings.value.hapticsEnabled)
+        viewModelScope.launch {
+            store.addManualDevice(name, mac)
+            store.appendLog(
+                type = "claimed",
+                deviceName = name,
+                macAddress = mac,
+                detail = "Trusted forever from alert"
+            )
+            BusModeStateHolder.dismissBanner()
+        }
+    }
+
+    fun dismissBanner() {
+        BusModeStateHolder.dismissBanner()
+    }
+
+    fun clearLogs() {
+        haptics.tickClick(settings.value.hapticsEnabled)
+        viewModelScope.launch { store.clearLogs() }
+    }
+
+    /**
+     * Diagnostic simulator inside Setup so the user can test the real Heads-Up notification
+     * and Approve Once / Trust Forever actions on their phone immediately.
+     */
+    fun triggerTestIntruderAlert() {
+        val st = settings.value
+        val autoKick = st.preferShizuku && shizukuStatus.value.isReady
+        val testName = "Redmi Buds 4 (Test)"
+        val testMac = "7C:9A:1D:44:B2:01"
+        haptics.alertIntruder(st.hapticsEnabled)
+        viewModelScope.launch(Dispatchers.Default) {
+            store.appendLog(
+                type = "blocked",
+                deviceName = testName,
+                macAddress = testMac,
+                detail = if (autoKick) "Test kick · 140ms via Shizuku" else "Test alert (Alert-Only mode)",
+                incrementBlocked = true
+            )
+            BusModeStateHolder.showBanner(
+                IntruderBannerState(
+                    title = if (autoKick) "Kicked $testName" else "Unknown Device: $testName",
+                    description = "$testMac · " + if (autoKick) "Disconnected in 140ms via Shizuku." else "Tap BT Settings or Trust Forever.",
+                    deviceName = testName,
+                    macAddress = testMac,
+                    showActions = true
+                )
+            )
+            NotificationHelper.showIntruderHeadsUp(
+                context = appContext,
+                deviceName = testName,
+                macAddress = testMac,
+                wasAutoKicked = autoKick,
+                elapsedMs = 140L
+            )
+        }
+    }
+
+    companion object {
+        val MAC_REGEX = Regex("^([0-9A-F]{2}:){5}[0-9A-F]{2}$")
+    }
+}
