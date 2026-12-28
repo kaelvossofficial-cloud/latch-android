@@ -23,7 +23,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '21'
@@ -34,8 +34,24 @@ jobs:
       - name: Run Unit Tests
         run: ./gradlew testDebugUnitTest --stacktrace
 
+      - name: Prepare Release Keystore
+        run: |
+          if [[ -z "${LATCH_KEYSTORE_PATH:-}" ]]; then
+            keytool -genkeypair -v \
+              -keystore "${RUNNER_TEMP}/latch-release.jks" \
+              -storepass latchrelease \
+              -keypass latchrelease \
+              -alias latch \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=LATCH, OU=Android, O=LATCH, C=US"
+            echo "LATCH_KEYSTORE_PATH=${RUNNER_TEMP}/latch-release.jks" >> "$GITHUB_ENV"
+            echo "LATCH_KEYSTORE_PASSWORD=latchrelease" >> "$GITHUB_ENV"
+            echo "LATCH_KEY_ALIAS=latch" >> "$GITHUB_ENV"
+            echo "LATCH_KEY_PASSWORD=latchrelease" >> "$GITHUB_ENV"
+          fi
+
       - name: Build Signed Release & Debug APKs
-        run: ./gradlew assembleRelease assembleDebug --stacktrace
+        run: ./gradlew assembleDebug assembleRelease --stacktrace
 
       - name: Prepare APK Filenames
         id: apks
