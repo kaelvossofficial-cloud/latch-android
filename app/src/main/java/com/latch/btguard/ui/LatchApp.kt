@@ -295,6 +295,11 @@ fun LatchApp(
                                 onHapticsChange = { viewModel.setHapticsEnabled(it) },
                                 onIdleOffChange = { viewModel.setIdleOffMin(it) },
                                 onThemeChange = { viewModel.setDarkOledTheme(it) },
+                                onStatusBarControlsChange = { viewModel.setStatusBarControlsEnabled(it) },
+                                onAddBusTile = { viewModel.addBusTileToTopBar() },
+                                onAddGuardTile = { viewModel.addGuardTileToTopBar() },
+                                onPinCompactWidget = { viewModel.pinCompactWidget() },
+                                onPinControlWidget = { viewModel.pinControlWidget() },
                                 onOpenTutorial = { manualTutorialOpen = true },
                                 onTestIntruderAlert = { viewModel.triggerTestIntruderAlert() },
                                 onOpenBtSettings = { OemShortcuts.openBluetoothSettings(context) }

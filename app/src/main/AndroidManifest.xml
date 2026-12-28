@@ -70,13 +70,31 @@
                 android:value="true" />
         </service>
 
+        <!-- Quick Settings Tile: 1-tap Whitelist Firewall toggle in phone top bar -->
+        <service
+            android:name=".service.GuardFirewallTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_shield"
+            android:label="@string/qs_guard_tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="false" />
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+
         <!-- Short-lived Fast-Claim Foreground Service (auto-stops on claim or timeout) -->
         <service
             android:name=".service.BusModeService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 
-        <!-- Event-driven Standby Firewall Service so ColorOS/Realme UI won't drop BT broadcasts -->
+        <!-- Event-driven Standby Firewall Service & Top Shade Quick Controls -->
         <service
             android:name=".service.GuardStandbyService"
             android:exported="false"
@@ -97,10 +115,36 @@
             </intent-filter>
         </receiver>
 
-        <!-- Notification quick actions: Approve Once / Trust Forever / Cancel Bus Mode -->
+        <!-- Notification & Widget quick actions -->
         <receiver
             android:name=".receiver.NotificationActionReceiver"
             android:exported="false" />
+
+        <!-- Nothing-style Home Screen Widget 1: Compact Bus Pill (3x1) -->
+        <receiver
+            android:name=".widget.LatchCompactWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_compact_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_latch_compact_info" />
+        </receiver>
+
+        <!-- Nothing-style Home Screen Widget 2: Control Deck (4x2) -->
+        <receiver
+            android:name=".widget.LatchControlWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_control_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_latch_control_info" />
+        </receiver>
 
     </application>
 

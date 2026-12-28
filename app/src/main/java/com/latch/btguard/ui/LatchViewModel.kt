@@ -15,12 +15,15 @@ import com.latch.btguard.engine.ShizukuStatus
 import com.latch.btguard.service.BusModeRuntimeState
 import com.latch.btguard.service.BusModeService
 import com.latch.btguard.service.BusModeStateHolder
+import com.latch.btguard.service.GuardFirewallTileService
 import com.latch.btguard.service.GuardStandbyService
 import com.latch.btguard.service.IntruderBannerState
 import com.latch.btguard.util.HapticsHelper
 import com.latch.btguard.util.NotificationHelper
 import com.latch.btguard.util.OemShortcuts
 import com.latch.btguard.util.PermissionHelper
+import com.latch.btguard.util.TopBarAndWidgetShortcuts
+import com.latch.btguard.widget.LatchWidgetUpdater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -85,7 +88,9 @@ class LatchViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                 }
-                GuardStandbyService.sync(appContext, st.guardEnabled)
+                GuardStandbyService.sync(appContext, st.statusBarControlsEnabled)
+                GuardFirewallTileService.requestSync(appContext)
+                LatchWidgetUpdater.updateAll(appContext)
             }
         }
     }
@@ -189,7 +194,79 @@ class LatchViewModel(application: Application) : AndroidViewModel(application) {
         haptics.tickClick(settings.value.hapticsEnabled)
         viewModelScope.launch {
             store.setGuardEnabled(enabled)
+            GuardStandbyService.sync(appContext, settings.value.statusBarControlsEnabled)
+            GuardFirewallTileService.requestSync(appContext)
+            LatchWidgetUpdater.updateAll(appContext)
+        }
+    }
+
+    fun setStatusBarControlsEnabled(enabled: Boolean) {
+        haptics.tickClick(settings.value.hapticsEnabled)
+        viewModelScope.launch {
+            store.setStatusBarControlsEnabled(enabled)
             GuardStandbyService.sync(appContext, enabled)
+        }
+    }
+
+    fun addBusTileToTopBar() {
+        haptics.tickClick(settings.value.hapticsEnabled)
+        TopBarAndWidgetShortcuts.requestAddBusModeTile(appContext) { msg ->
+            BusModeStateHolder.showBanner(
+                IntruderBannerState(
+                    title = "Top Bar · Bus Mode Tile",
+                    description = msg,
+                    deviceName = "LATCH",
+                    macAddress = "",
+                    showActions = false
+                )
+            )
+        }
+    }
+
+    fun addGuardTileToTopBar() {
+        haptics.tickClick(settings.value.hapticsEnabled)
+        TopBarAndWidgetShortcuts.requestAddGuardTile(appContext) { msg ->
+            BusModeStateHolder.showBanner(
+                IntruderBannerState(
+                    title = "Top Bar · Guard Tile",
+                    description = msg,
+                    deviceName = "LATCH",
+                    macAddress = "",
+                    showActions = false
+                )
+            )
+        }
+    }
+
+    fun pinCompactWidget() {
+        haptics.tickClick(settings.value.hapticsEnabled)
+        val ok = TopBarAndWidgetShortcuts.requestPinCompactWidget(appContext)
+        if (!ok) {
+            BusModeStateHolder.showBanner(
+                IntruderBannerState(
+                    title = "Add LATCH · Bus Pill Widget",
+                    description = "Long-press your home screen → Widgets → select LATCH · Bus Pill (3×1).",
+                    deviceName = "LATCH",
+                    macAddress = "",
+                    showActions = false
+                )
+            )
+        }
+    }
+
+    fun pinControlWidget() {
+        haptics.tickClick(settings.value.hapticsEnabled)
+        val ok = TopBarAndWidgetShortcuts.requestPinControlWidget(appContext)
+        if (!ok) {
+            BusModeStateHolder.showBanner(
+                IntruderBannerState(
+                    title = "Add LATCH · Control Deck",
+                    description = "Long-press your home screen → Widgets → select LATCH · Control Deck (4×2).",
+                    deviceName = "LATCH",
+                    macAddress = "",
+                    showActions = false
+                )
+            )
         }
     }
 

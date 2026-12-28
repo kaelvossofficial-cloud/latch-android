@@ -97,12 +97,12 @@ jobs:
             Download **`LATCH-${{ steps.apks.outputs.tag }}-release.apk`** below and tap to install on Android 10–15.
 
             ### Highlights
+            - **Nothing-Style Dot-Matrix Home Screen Widgets**: Two monochrome OLED widgets (`LATCH · Bus Pill` 3×1 and `LATCH · Control Deck` 4×2) rendered with genuine `Doto` dot-matrix typography, crimson armed rim, and 1-tap **Pin to Home Screen** right from Setup.
+            - **Phone Top Nav Bar Controls**: Optional persistent top status bar & notification shade bar with 1-tap **Arm Bus** and **Pause/Resume Guard** actions, PLUS two 1-tap Quick Settings tiles (**`LATCH Bus Mode`** and **`LATCH Guard`**) installable straight to your top bar from Setup.
             - **Custom Dot-Matrix Twin-Earbud Logo**: Adaptive launcher icons across all Android densities + themed monochrome icon + in-app header mark.
-            - **4-Step Visual Interactive Onboarding ("How to Use")**: Guided walkthrough with animated Bus Mode & Firewall visuals, 60s Shizuku pairing steps, and a live 1-tap pre-flight readiness checklist (re-openable anytime from `?` or Setup).
+            - **4-Step Visual Interactive Onboarding ("How to Use")**: Guided walkthrough with animated Bus Mode & Firewall visuals, 60s Shizuku pairing steps, and a live 1-tap pre-flight readiness checklist.
             - **iOS-Style Liquid Glass UI & Spring Animations**: Frosted translucent surfaces, specular refraction rims, ambient breathing light, gliding spring-physics bottom dock & segmented pills, live sonar waves when armed, and rolling `Doto` countdown digits across Dark OLED & Light Alabaster themes.
-            - **Quick Settings Tile (`LATCH Bus Mode`) & 800ms Fast-Claim (`BusModeService`)**: Tap once before opening your earbud case; auto-stops on claim or timeout (`30s` / `45s` / `60s`) with haptic confirmation.
             - **Whitelist Firewall + Shizuku Auto-Kick / Alert-Only Fallback**: `<200ms` silent kick via Shizuku (zero root), or vibrating heads-up alerts with **Approve Once**, **Trust Forever**, and **BT Settings**.
-            - **Realme UI / ColorOS Ready**: Built-in 1-tap Battery Optimization Exemption and Auto-Launch shortcuts in Setup.
           files: |
             ${{ steps.apks.outputs.release_apk }}
             ${{ steps.apks.outputs.debug_apk }}

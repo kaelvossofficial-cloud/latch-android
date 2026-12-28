@@ -6,13 +6,17 @@ import android.content.Intent
 import com.latch.btguard.data.WhitelistStore
 import com.latch.btguard.service.BusModeService
 import com.latch.btguard.service.BusModeStateHolder
+import com.latch.btguard.service.GuardFirewallTileService
+import com.latch.btguard.service.GuardStandbyService
 import com.latch.btguard.util.NotificationHelper
+import com.latch.btguard.widget.LatchWidgetUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * Handles one-tap Approve Once, Trust Forever, and Cancel Bus Mode notification actions.
+ * Handles one-tap Approve Once, Trust Forever, Cancel/Toggle Bus Mode, and Toggle Guard
+ * actions from both Top Shade notifications and Home Screen Widgets.
  */
 class NotificationActionReceiver : BroadcastReceiver() {
 
@@ -20,9 +24,38 @@ class NotificationActionReceiver : BroadcastReceiver() {
         val action = intent.action ?: return
         val appContext = context.applicationContext
 
-        if (action == ACTION_CANCEL_BUS_MODE) {
-            BusModeService.stop(appContext)
-            return
+        when (action) {
+            ACTION_CANCEL_BUS_MODE -> {
+                BusModeService.stop(appContext)
+                LatchWidgetUpdater.updateAll(appContext)
+                return
+            }
+            ACTION_TOGGLE_BUS_MODE -> {
+                if (BusModeStateHolder.busState.value.isArmed) {
+                    BusModeService.stop(appContext)
+                } else {
+                    BusModeService.start(appContext)
+                }
+                LatchWidgetUpdater.updateAll(appContext)
+                return
+            }
+            ACTION_TOGGLE_GUARD -> {
+                val pending = goAsync()
+                CoroutineScope(Dispatchers.Default).launch {
+                    try {
+                        val store = WhitelistStore(appContext)
+                        val st = store.snapshot()
+                        val next = !st.guardEnabled
+                        store.setGuardEnabled(next)
+                        GuardStandbyService.sync(appContext, next || st.statusBarControlsEnabled)
+                        GuardFirewallTileService.requestSync(appContext)
+                        LatchWidgetUpdater.updateAll(appContext)
+                    } finally {
+                        pending.finish()
+                    }
+                }
+                return
+            }
         }
 
         val mac = intent.getStringExtra(EXTRA_MAC) ?: return
@@ -49,6 +82,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                         BusModeStateHolder.dismissBanner()
                     }
                 }
+                LatchWidgetUpdater.updateAll(appContext)
                 if (notifId > 0) {
                     NotificationHelper.cancelNotification(appContext, notifId)
                 }
@@ -62,6 +96,8 @@ class NotificationActionReceiver : BroadcastReceiver() {
         const val ACTION_APPROVE_ONCE = "com.latch.btguard.action.APPROVE_ONCE"
         const val ACTION_TRUST_FOREVER = "com.latch.btguard.action.TRUST_FOREVER"
         const val ACTION_CANCEL_BUS_MODE = "com.latch.btguard.action.CANCEL_BUS_MODE"
+        const val ACTION_TOGGLE_BUS_MODE = "com.latch.btguard.action.TOGGLE_BUS_MODE"
+        const val ACTION_TOGGLE_GUARD = "com.latch.btguard.action.TOGGLE_GUARD"
         const val EXTRA_MAC = "extra_mac"
         const val EXTRA_NAME = "extra_name"
         const val EXTRA_NOTIF_ID = "extra_notif_id"

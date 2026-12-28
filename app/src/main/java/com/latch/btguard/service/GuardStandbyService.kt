@@ -113,17 +113,25 @@ class GuardStandbyService : Service() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         scope.launch {
             store.stateFlow.collectLatest { settings ->
-                if (!settings.guardEnabled) {
+                if (!settings.statusBarControlsEnabled && !settings.guardEnabled) {
+                    stopSelf()
+                    return@collectLatest
+                }
+                if (!settings.statusBarControlsEnabled) {
                     stopSelf()
                     return@collectLatest
                 }
                 val autoKick = settings.preferShizuku && ShizukuBridge.status.value.isReady
+                val busArmed = BusModeStateHolder.busState.value.isArmed
                 nm.notify(
                     NotificationHelper.NOTIF_ID_STANDBY,
                     NotificationHelper.buildStandbyNotification(
-                        applicationContext,
-                        settings.trustedMacs.size,
-                        autoKick
+                        context = applicationContext,
+                        trustedCount = settings.trustedMacs.size,
+                        autoKickActive = autoKick,
+                        guardEnabled = settings.guardEnabled,
+                        busTimeoutSec = settings.busModeTimeoutSec,
+                        busArmed = busArmed
                     )
                 )
             }

@@ -25,9 +25,10 @@ Grab the latest installable signed APK directly from **[GitHub Releases](https:/
 
 ## Highlights
 
+- **Nothing-Style Dot-Matrix Home Screen Widgets**: Two monochrome OLED widgets (`LATCH · Bus Pill` 3×1 and `LATCH · Control Deck` 4×2) rendered with genuine `Doto` dot-matrix typography, crimson armed rim, live counters, and 1-tap **Pin to Home Screen** from Setup.
+- **Phone Top Nav Bar Controls**: Toggleable persistent status bar & top shade control bar with 1-tap **Arm Bus** and **Pause/Resume Guard** actions, plus two 1-tap Quick Settings tiles (**`LATCH Bus Mode`** and **`LATCH Guard`**) installable right from Setup.
 - **Monochrome OLED + iOS-style Liquid Glass UI**: Frosted translucent surfaces, specular refraction rims, ambient breathing light, gliding spring-physics bottom dock & segmented pills, rolling dot-matrix countdown digits, and Dark OLED (`#000000`) / Light Alabaster (`#F4F4F2`) themes.
 - **4-Page Interactive Visual Onboarding**: Built-in animated tutorial + live permission & battery readiness checklist.
-- **Quick Settings Tile (`BusModeTileService`)**: Live countdown subtitle (`Armed · 38s` → `Claimed`).
 - **800ms Fast-Claim Service (`BusModeService`)**: Short-lived `connectedDevice` foreground service (`30s` / `45s` / `60s` window).
 - **Whitelist Receiver (`BtGuardReceiver` + `GuardStandbyService`)**: Enforces trusted MACs on `ACL_CONNECTED`, `A2DP`/`HFP`, and `PAIRING_REQUEST`.
 

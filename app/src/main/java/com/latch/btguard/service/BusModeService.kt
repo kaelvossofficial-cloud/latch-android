@@ -16,6 +16,7 @@ import com.latch.btguard.engine.BtControllerFactory
 import com.latch.btguard.util.HapticsHelper
 import com.latch.btguard.util.NotificationHelper
 import com.latch.btguard.util.PermissionHelper
+import com.latch.btguard.widget.LatchWidgetUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -182,6 +183,7 @@ class BusModeService : Service() {
             )
         }
         BusModeTileService.requestSync(applicationContext)
+        LatchWidgetUpdater.updateAll(applicationContext)
 
         // Smooth 1-second UI / notification / QS tile countdown ticker
         countdownJob = serviceScope.launch {
@@ -196,6 +198,9 @@ class BusModeService : Service() {
                     NotificationHelper.buildBusModeNotification(applicationContext, targetName, leftSec)
                 )
                 BusModeTileService.requestSync(applicationContext)
+                if (leftSec % 3 == 0 || leftSec <= 5) {
+                    LatchWidgetUpdater.updateAll(applicationContext)
+                }
                 if (leftSec <= 0) break
                 delay(1000L)
             }
@@ -249,6 +254,7 @@ class BusModeService : Service() {
                         "Claimed in ${latchMs}ms. Foreground service stopped."
                     )
                     BusModeTileService.requestSync(applicationContext)
+                    LatchWidgetUpdater.updateAll(applicationContext)
                     stopSelf()
                     return@launch
                 }
@@ -290,6 +296,7 @@ class BusModeService : Service() {
             )
         }
         BusModeTileService.requestSync(applicationContext)
+        LatchWidgetUpdater.updateAll(applicationContext)
         stopSelf()
     }
 

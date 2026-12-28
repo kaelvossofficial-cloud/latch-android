@@ -19,6 +19,7 @@ import com.latch.btguard.service.IntruderBannerState
 import com.latch.btguard.util.HapticsHelper
 import com.latch.btguard.util.NotificationHelper
 import com.latch.btguard.util.PermissionHelper
+import com.latch.btguard.widget.LatchWidgetUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -39,6 +40,7 @@ class BtGuardReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.Default).launch {
             try {
                 handleEvent(appContext, action, intent)
+                LatchWidgetUpdater.updateAll(appContext)
             } finally {
                 pendingResult.finish()
             }
@@ -52,7 +54,7 @@ class BtGuardReceiver : BroadcastReceiver() {
 
         when (action) {
             Intent.ACTION_BOOT_COMPLETED -> {
-                if (settings.guardEnabled) {
+                if (settings.statusBarControlsEnabled) {
                     GuardStandbyService.sync(context, true)
                 }
                 return

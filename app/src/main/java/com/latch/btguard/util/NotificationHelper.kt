@@ -37,11 +37,13 @@ object NotificationHelper {
 
         val standbyChannel = NotificationChannel(
             CHANNEL_STANDBY,
-            "Whitelist Guard Standby",
-            NotificationManager.IMPORTANCE_MIN
+            "Top Bar Quick Controls",
+            NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Silent foreground anchor so ColorOS/Android delivers Bluetooth events"
+            description = "Persistent LATCH status bar icon & 1-tap Bus Mode / Guard buttons in the top shade"
             setShowBadge(false)
+            setSound(null, null)
+            enableVibration(false)
         }
 
         val alertChannel = NotificationChannel(
@@ -99,16 +101,57 @@ object NotificationHelper {
             .build()
     }
 
-    fun buildStandbyNotification(context: Context, trustedCount: Int, autoKickActive: Boolean): Notification {
-        val modeLabel = if (autoKickActive) "AUTO-KICK" else "ALERT-ONLY"
+    fun buildStandbyNotification(
+        context: Context,
+        trustedCount: Int,
+        autoKickActive: Boolean,
+        guardEnabled: Boolean = true,
+        busTimeoutSec: Int = 45,
+        busArmed: Boolean = false
+    ): Notification {
+        val modeLabel = if (!guardEnabled) {
+            "PAUSED"
+        } else if (autoKickActive) {
+            "AUTO-KICK"
+        } else {
+            "ALERT-ONLY"
+        }
+
+        val toggleBusIntent = Intent(context, NotificationActionReceiver::class.java).apply {
+            action = NotificationActionReceiver.ACTION_TOGGLE_BUS_MODE
+        }
+        val toggleBusPending = PendingIntent.getBroadcast(
+            context,
+            12,
+            toggleBusIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val toggleGuardIntent = Intent(context, NotificationActionReceiver::class.java).apply {
+            action = NotificationActionReceiver.ACTION_TOGGLE_GUARD
+        }
+        val toggleGuardPending = PendingIntent.getBroadcast(
+            context,
+            13,
+            toggleGuardIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val busActionTitle = if (busArmed) "Cancel Bus" else "Arm Bus (${busTimeoutSec}s)"
+        val guardActionTitle = if (guardEnabled) "Pause Guard" else "Resume Guard"
+
         return NotificationCompat.Builder(context, CHANNEL_STANDBY)
             .setSmallIcon(R.drawable.ic_notif_latch)
-            .setContentTitle("LATCH Guard Standby")
-            .setContentText("Whitelist active · $trustedCount trusted · $modeLabel")
+            .setContentTitle(if (guardEnabled) "LATCH. Active · $modeLabel" else "LATCH. Guard Paused")
+            .setContentText("Whitelist · $trustedCount trusted · Tap below to arm Bus Mode")
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .setSilent(true)
-            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setColor(if (busArmed) 0xFFD71921.toInt() else 0xFF161616.toInt())
             .setContentIntent(openAppPendingIntent(context))
+            .addAction(0, busActionTitle, toggleBusPending)
+            .addAction(0, guardActionTitle, toggleGuardPending)
             .build()
     }
 
