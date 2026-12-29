@@ -102,6 +102,7 @@ fun LatchApp(
     val busState by viewModel.busState.collectAsState()
     val shizukuStatus by viewModel.shizukuStatus.collectAsState()
     val devices by viewModel.devices.collectAsState()
+    val busyMac by viewModel.busyMac.collectAsState()
     val health by viewModel.health.collectAsState()
     val banner by viewModel.intruderBanner.collectAsState()
 
@@ -132,7 +133,6 @@ fun LatchApp(
                 .fillMaxSize()
                 .background(colors.bgCanvas)
         ) {
-            // Ambient Liquid Glass Light & Dot-Matrix Backdrop
             LatchAmbientBackdrop(armed = busState.isArmed)
 
             Column(
@@ -140,7 +140,6 @@ fun LatchApp(
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.statusBars)
             ) {
-                // Top App Header with Custom Twin-Earbud Logo & Liquid Glass Controls
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -185,21 +184,18 @@ fun LatchApp(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
-                        // Visual How-To Tutorial Trigger
                         GlassHeaderIconButton(
                             icon = Icons.AutoMirrored.Outlined.HelpOutline,
                             contentDescription = "How to use LATCH",
                             onClick = { manualTutorialOpen = true }
                         )
 
-                        // Dark OLED / Light Alabaster toggle
                         GlassHeaderIconButton(
                             icon = if (settings.darkOledTheme) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
                             contentDescription = "Switch OLED / Light theme",
                             onClick = { viewModel.setDarkOledTheme(!settings.darkOledTheme) }
                         )
 
-                        // Shizuku Mode Pill (AUTO-KICK vs ALERT-ONLY)
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
@@ -233,7 +229,6 @@ fun LatchApp(
                     }
                 }
 
-                // Fluid Directional Tab Transitions
                 Box(modifier = Modifier.weight(1f)) {
                     AnimatedContent(
                         targetState = activeTab,
@@ -258,6 +253,7 @@ fun LatchApp(
                                 primaryDevice = primaryDevice,
                                 onToggleBusMode = { viewModel.toggleBusMode() },
                                 onToggleGuard = { viewModel.setGuardEnabled(it) },
+                                onPingBuds = { viewModel.pingPrimaryBuds() },
                                 onOpenDevices = { activeTab = LatchTab.DEVICES },
                                 onOpenLogs = { activeTab = LatchTab.LOGS },
                                 onOpenTutorial = { manualTutorialOpen = true },
@@ -267,9 +263,12 @@ fun LatchApp(
 
                             LatchTab.DEVICES -> DevicesScreen(
                                 devices = devices,
+                                busyMac = busyMac,
                                 hasBtPermission = health.hasBluetoothPermissions,
                                 onStarDevice = { viewModel.setPrimaryTarget(it) },
                                 onToggleTrust = { mac, trusted -> viewModel.setDeviceTrusted(mac, trusted) },
+                                onConnectDevice = { viewModel.connectDevice(it) },
+                                onDisconnectDevice = { viewModel.disconnectDevice(it) },
                                 onAddManualDevice = { name, mac -> viewModel.addManualDevice(name, mac) },
                                 onRefresh = { viewModel.refreshAll() },
                                 onOpenBtSettings = { OemShortcuts.openBluetoothSettings(context) },
@@ -309,7 +308,6 @@ fun LatchApp(
                 }
             }
 
-            // iOS Dynamic Island-style Liquid Glass Heads-Up Overlay
             AnimatedVisibility(
                 visible = banner != null && !showOnboarding,
                 enter = slideInVertically(
@@ -334,7 +332,6 @@ fun LatchApp(
                 }
             }
 
-            // Detached Liquid Glass Floating Bottom Dock with Spring-Gliding Pill
             LatchBottomDock(
                 activeTab = activeTab,
                 onSelectTab = { activeTab = it },
@@ -344,7 +341,6 @@ fun LatchApp(
                     .padding(horizontal = 16.dp, vertical = 14.dp)
             )
 
-            // Visual Interactive Onboarding Tutorial Overlay
             AnimatedVisibility(
                 visible = showOnboarding,
                 enter = fadeIn(tween(240)) + scaleIn(initialScale = 0.97f),
@@ -497,7 +493,6 @@ private fun LatchBottomDock(
             label = "dockLiquidPillOffset"
         )
 
-        // Gliding Liquid Glass Active Pill
         Box(
             modifier = Modifier
                 .offset(x = pillOffset)

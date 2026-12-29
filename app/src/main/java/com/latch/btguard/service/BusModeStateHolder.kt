@@ -11,6 +11,8 @@ data class BusModeRuntimeState(
     val targetName: String? = null,
     val targetMac: String? = null,
     val targetConnected: Boolean = false,
+    val targetBatteryPct: Int? = null,
+    val targetCodec: String? = null,
     val lastLatchMs: Long? = null,
     val statusText: String = "READY FOR BUS"
 )

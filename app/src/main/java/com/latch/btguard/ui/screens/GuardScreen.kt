@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
-import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -26,7 +25,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.latch.btguard.data.LatchSettingsState
@@ -34,17 +32,20 @@ import com.latch.btguard.engine.ShizukuStatus
 import com.latch.btguard.service.BusModeRuntimeState
 import com.latch.btguard.ui.BtDeviceItem
 import com.latch.btguard.ui.SystemHealthState
+import com.latch.btguard.ui.components.LatchBatteryPill
 import com.latch.btguard.ui.components.LatchBusSonarOverlay
 import com.latch.btguard.ui.components.LatchCard
 import com.latch.btguard.ui.components.LatchMechanicalSwitch
 import com.latch.btguard.ui.components.LatchPillButton
 import com.latch.btguard.ui.components.LatchProgressBar
+import com.latch.btguard.ui.components.LatchRadarVisualizer
 import com.latch.btguard.ui.components.LatchRollingText
 import com.latch.btguard.ui.components.LatchSmallPillButton
 import com.latch.btguard.ui.components.LatchTag
-import com.latch.btguard.ui.components.springClickable
 import com.latch.btguard.ui.theme.LatchTypography
 import com.latch.btguard.ui.theme.LocalLatchColors
+import com.latch.btguard.util.DeviceCategory
+import com.latch.btguard.util.DeviceVisualMapper
 
 @Composable
 fun GuardScreen(
@@ -55,6 +56,7 @@ fun GuardScreen(
     primaryDevice: BtDeviceItem?,
     onToggleBusMode: () -> Unit,
     onToggleGuard: (Boolean) -> Unit,
+    onPingBuds: () -> Unit,
     onOpenDevices: () -> Unit,
     onOpenLogs: () -> Unit,
     onOpenTutorial: () -> Unit,
@@ -63,13 +65,17 @@ fun GuardScreen(
 ) {
     val colors = LocalLatchColors.current
     val autoKickEffective = settings.preferShizuku && shizukuStatus.isReady
+    val isConnected = primaryDevice?.isConnected == true || busState.targetConnected
+    val liveBattery = primaryDevice?.batteryLevel ?: busState.targetBatteryPct
+    val liveCodec = primaryDevice?.codecLabel ?: busState.targetCodec
+    val deviceCategory = primaryDevice?.category
+        ?: DeviceVisualMapper.classifyNameOnly(busState.targetName)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Inline Permission Warning Chip
         if (!health.hasBluetoothPermissions || !health.hasNotificationPermission) {
             item(key = "perm_warn") {
                 WarningChipCard(
@@ -81,7 +87,6 @@ fun GuardScreen(
             }
         }
 
-        // Inline Battery Optimization Warning Chip (ColorOS / Realme UI)
         if (!health.isBatteryExempt) {
             item(key = "battery_warn") {
                 WarningChipCard(
@@ -93,7 +98,7 @@ fun GuardScreen(
             }
         }
 
-        // Hero Primary Target Liquid Glass Card
+        // Hero Primary Target Card with Live Radar Sweep, Transparent Hardware Visual & Battery Telemetry
         item(key = "primary_target") {
             LatchCard(
                 cornerRadius = 26.dp,
@@ -107,7 +112,7 @@ fun GuardScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "PRIMARY TARGET · FAST-CLAIM",
+                            text = "PRIMARY TARGET · ${deviceCategory.shortLabel}",
                             style = LatchTypography.microHeader,
                             color = if (busState.isArmed) colors.signalRed else colors.inkSecondary
                         )
@@ -123,7 +128,7 @@ fun GuardScreen(
                         val macLabel = primaryDevice?.macAddress ?: busState.targetMac
                         val connWord = when {
                             busState.isArmed -> "SCANNING"
-                            primaryDevice?.isConnected == true || busState.targetConnected -> "CONNECTED"
+                            isConnected -> "CONNECTED"
                             else -> "STANDBY"
                         }
                         Text(
@@ -134,30 +139,33 @@ fun GuardScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clip(RoundedCornerShape(15.dp))
-                            .background(colors.glassRecessed)
-                            .border(
-                                1.dp,
-                                Brush.linearGradient(listOf(colors.glassRimStart, colors.glassRimEnd)),
-                                RoundedCornerShape(15.dp)
-                            )
-                            .springClickable(onClick = onOpenDevices),
-                        contentAlignment = Alignment.Center
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Headphones,
-                            contentDescription = "Select primary earbuds",
-                            tint = colors.inkPrimary,
-                            modifier = Modifier.size(22.dp)
-                        )
+                        if (liveBattery != null) {
+                            LatchBatteryPill(batteryPct = liveBattery)
+                        }
+                        if (!liveCodec.isNullOrBlank()) {
+                            LatchTag(text = liveCodec)
+                        }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Interactive Radar Sweep + Floating Transparent Hardware Render
+                LatchRadarVisualizer(
+                    hardwareDrawableRes = deviceCategory.drawableRes,
+                    armed = busState.isArmed,
+                    connected = isConnected,
+                    batteryPct = liveBattery
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
 
                 // Recessed Liquid Glass Bus Meter + Live Animated Sonar Waves
                 val meterShape = RoundedCornerShape(18.dp)
@@ -190,12 +198,13 @@ fun GuardScreen(
                         ) {
                             val timerText = when {
                                 busState.isArmed -> "${busState.remainingSec}s"
-                                primaryDevice?.isConnected == true || busState.targetConnected -> "LOCKED"
+                                isConnected && liveBattery != null -> "${liveBattery}%"
+                                isConnected -> "LOCKED"
                                 else -> "${settings.busModeTimeoutSec}s"
                             }
                             val statusText = when {
                                 busState.isArmed -> "HUNTING · 800MS POLL"
-                                primaryDevice?.isConnected == true || busState.targetConnected -> "CLAIMED · SECURE"
+                                isConnected -> "CLAIMED · AUDIO SECURE"
                                 else -> "READY FOR BUS"
                             }
                             LatchRollingText(
@@ -214,30 +223,48 @@ fun GuardScreen(
 
                         val progress = when {
                             busState.isArmed -> busState.remainingSec.toFloat() / busState.totalSec.coerceAtLeast(1).toFloat()
-                            primaryDevice?.isConnected == true || busState.targetConnected -> 1f
+                            isConnected && liveBattery != null -> liveBattery / 100f
+                            isConnected -> 1f
                             else -> 0f
                         }
-                        LatchProgressBar(progress = progress, armed = busState.isArmed)
+                        LatchProgressBar(
+                            progress = progress,
+                            armed = busState.isArmed || (liveBattery != null && liveBattery <= 20)
+                        )
                     }
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                LatchPillButton(
-                    text = if (busState.isArmed) {
-                        "CANCEL BUS MODE"
-                    } else {
-                        "ARM BUS MODE (${settings.busModeTimeoutSec}s)"
-                    },
-                    secondary = busState.isArmed,
-                    onClick = {
-                        if (primaryDevice == null && settings.primaryTargetMac == null) {
-                            onOpenDevices()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    LatchPillButton(
+                        text = if (busState.isArmed) {
+                            "CANCEL BUS MODE"
                         } else {
-                            onToggleBusMode()
-                        }
+                            "ARM BUS MODE (${settings.busModeTimeoutSec}s)"
+                        },
+                        secondary = busState.isArmed,
+                        onClick = {
+                            if (primaryDevice == null && settings.primaryTargetMac == null) {
+                                onOpenDevices()
+                            } else {
+                                onToggleBusMode()
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    if (isConnected) {
+                        LatchSmallPillButton(
+                            text = "Ping",
+                            onClick = onPingBuds
+                        )
                     }
-                )
+                }
             }
         }
 

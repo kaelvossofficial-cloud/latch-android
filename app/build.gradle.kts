@@ -1,8 +1,32 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
+}
+
+// Decode base64-stored transparent Nano Banana hardware PNG icons into res/drawable-nodpi before build
+val decodeHwIcons by tasks.registering {
+    val srcDir = rootProject.file("assets/hw_icons_b64")
+    val outDir = file("src/main/res/drawable-nodpi")
+    inputs.dir(srcDir)
+    outputs.dir(outDir)
+    doLast {
+        if (srcDir.exists()) {
+            outDir.mkdirs()
+            srcDir.listFiles { f -> f.isFile && f.extension == "b64" }?.forEach { b64File ->
+                val rawText = b64File.readText().replace("\\s".toRegex(), "")
+                val bytes = Base64.getDecoder().decode(rawText)
+                File(outDir, "${b64File.nameWithoutExtension}.png").writeBytes(bytes)
+            }
+        }
+    }
+}
+
+tasks.named("preBuild") {
+    dependsOn(decodeHwIcons)
 }
 
 android {
@@ -13,8 +37,8 @@ android {
         applicationId = "com.latch.btguard"
         minSdk = 29
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "1.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

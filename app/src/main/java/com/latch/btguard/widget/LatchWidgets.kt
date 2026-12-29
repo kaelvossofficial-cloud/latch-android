@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.ComponentName
 import android.content.Context
@@ -12,10 +13,14 @@ import android.graphics.Color
 import android.widget.RemoteViews
 import com.latch.btguard.MainActivity
 import com.latch.btguard.R
+import com.latch.btguard.data.LatchSettingsState
 import com.latch.btguard.data.WhitelistStore
+import com.latch.btguard.engine.BtControllerFactory
 import com.latch.btguard.engine.ShizukuBridge
 import com.latch.btguard.receiver.NotificationActionReceiver
 import com.latch.btguard.service.BusModeStateHolder
+import com.latch.btguard.util.DeviceCategory
+import com.latch.btguard.util.DeviceVisualMapper
 import com.latch.btguard.util.PermissionHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +38,13 @@ class LatchControlWidgetProvider : AppWidgetProvider() {
     }
 }
 
+private data class ResolvedWidgetTarget(
+    val name: String,
+    val category: DeviceCategory,
+    val batteryPct: Int?,
+    val codec: String?
+)
+
 object LatchWidgetUpdater {
 
     fun updateAll(context: Context) {
@@ -48,32 +60,74 @@ object LatchWidgetUpdater {
             val shizukuReady = ShizukuBridge.refreshStatus().isReady
             val autoKick = settings.preferShizuku && shizukuReady
 
-            val targetName = resolveTargetName(appContext, settings.primaryTargetMac, busState.targetName)
+            val target = resolveTarget(
+                context = appContext,
+                mac = settings.primaryTargetMac,
+                fallbackName = busState.targetName,
+                fallbackBattery = busState.targetBatteryPct,
+                fallbackCodec = busState.targetCodec
+            )
 
             if (compactIds.isNotEmpty()) {
-                val views = buildCompactViews(appContext, settings, busState.isArmed, busState.remainingSec, busState.targetConnected, targetName)
+                val views = buildCompactViews(
+                    context = appContext,
+                    settings = settings,
+                    isArmed = busState.isArmed,
+                    remainingSec = busState.remainingSec,
+                    targetConnected = busState.targetConnected,
+                    target = target
+                )
                 compactIds.forEach { id -> mgr.updateAppWidget(id, views) }
             }
 
             if (controlIds.isNotEmpty()) {
-                val views = buildControlViews(appContext, settings, busState.isArmed, busState.remainingSec, busState.targetConnected, autoKick, targetName)
+                val views = buildControlViews(
+                    context = appContext,
+                    settings = settings,
+                    isArmed = busState.isArmed,
+                    remainingSec = busState.remainingSec,
+                    totalSec = busState.totalSec,
+                    targetConnected = busState.targetConnected,
+                    autoKick = autoKick,
+                    target = target
+                )
                 controlIds.forEach { id -> mgr.updateAppWidget(id, views) }
             }
         }
     }
 
     @SuppressLint("MissingPermission")
-    private fun resolveTargetName(context: Context, mac: String?, fallback: String?): String {
-        if (!fallback.isNullOrBlank()) return fallback
-        if (mac.isNullOrBlank()) return "No Target Starred"
-        if (PermissionHelper.hasBluetoothConnect(context)) {
+    private fun resolveTarget(
+        context: Context,
+        mac: String?,
+        fallbackName: String?,
+        fallbackBattery: Int?,
+        fallbackCodec: String?
+    ): ResolvedWidgetTarget {
+        var dev: BluetoothDevice? = null
+        var resolvedName = fallbackName
+
+        if (!mac.isNullOrBlank() && PermissionHelper.hasBluetoothConnect(context)) {
             val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
-            val name = runCatching {
-                adapter?.bondedDevices?.firstOrNull { it.address.equals(mac, ignoreCase = true) }?.name
+            dev = runCatching {
+                adapter?.bondedDevices?.firstOrNull { it.address.equals(mac, ignoreCase = true) }
             }.getOrNull()
-            if (!name.isNullOrBlank()) return name
+            val devName = runCatching { dev?.name }.getOrNull()
+            if (!devName.isNullOrBlank()) resolvedName = devName
         }
-        return mac
+
+        val finalName = resolvedName?.takeIf { it.isNotBlank() } ?: mac ?: "No Target Starred"
+        val category = DeviceVisualMapper.classify(dev, finalName)
+        val std = BtControllerFactory.getStandard(context)
+        val liveBattery = dev?.let { std.getBatteryLevel(it) } ?: fallbackBattery
+        val liveCodec = dev?.let { std.getActiveCodecLabel(it) } ?: fallbackCodec
+
+        return ResolvedWidgetTarget(
+            name = finalName,
+            category = category,
+            batteryPct = liveBattery,
+            codec = liveCodec
+        )
     }
 
     private fun openAppPending(context: Context, reqCode: Int): PendingIntent {
@@ -114,11 +168,11 @@ object LatchWidgetUpdater {
 
     private fun buildCompactViews(
         context: Context,
-        settings: com.latch.btguard.data.LatchSettingsState,
+        settings: LatchSettingsState,
         isArmed: Boolean,
         remainingSec: Int,
         targetConnected: Boolean,
-        targetName: String
+        target: ResolvedWidgetTarget
     ): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_latch_compact)
 
@@ -127,6 +181,8 @@ object LatchWidgetUpdater {
             "setBackgroundResource",
             if (isArmed) R.drawable.widget_nothing_surface_armed else R.drawable.widget_nothing_surface
         )
+
+        views.setImageViewResource(R.id.widget_compact_hw_icon, target.category.drawableRes)
 
         views.setImageViewResource(
             R.id.widget_compact_led,
@@ -139,23 +195,26 @@ object LatchWidgetUpdater {
 
         val headline = when {
             isArmed -> "${remainingSec}S"
+            targetConnected && target.batteryPct != null -> "${target.batteryPct}%"
             targetConnected -> "LOCKED"
             else -> "LATCH."
         }
+        val lowBattery = target.batteryPct != null && target.batteryPct <= 20
         views.setImageViewBitmap(
             R.id.widget_compact_wordmark,
             WidgetDotRenderer.renderDotText(
                 context = context,
                 text = headline,
                 textSizeSp = 19f,
-                colorInt = if (isArmed) 0xFFD71921.toInt() else Color.WHITE
+                colorInt = if (isArmed || lowBattery) 0xFFD71921.toInt() else Color.WHITE
             )
         )
 
         val subtitle = when {
-            isArmed -> "HUNTING · $targetName"
-            targetConnected -> "CLAIMED · $targetName"
-            else -> targetName.uppercase()
+            isArmed -> "HUNTING · ${target.name}"
+            targetConnected && !target.codec.isNullOrBlank() -> "${target.codec} · ${target.name}"
+            targetConnected -> "CLAIMED · ${target.name}"
+            else -> target.name.uppercase()
         }
         views.setTextViewText(R.id.widget_compact_target, subtitle)
 
@@ -180,12 +239,13 @@ object LatchWidgetUpdater {
 
     private fun buildControlViews(
         context: Context,
-        settings: com.latch.btguard.data.LatchSettingsState,
+        settings: LatchSettingsState,
         isArmed: Boolean,
         remainingSec: Int,
+        totalSec: Int,
         targetConnected: Boolean,
         autoKick: Boolean,
-        targetName: String
+        target: ResolvedWidgetTarget
     ): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_latch_control)
 
@@ -216,30 +276,50 @@ object LatchWidgetUpdater {
         }
         views.setTextViewText(R.id.widget_control_mode_badge, modeText)
 
+        // Transparent Nano Banana Hardware Render inside the recessed deck
+        views.setImageViewResource(R.id.widget_control_hw_icon, target.category.drawableRes)
+
         val readout = when {
             isArmed -> "${remainingSec}S"
+            targetConnected && target.batteryPct != null -> "${target.batteryPct}%"
             targetConnected -> "LOCKED"
             else -> "${settings.busModeTimeoutSec}S"
         }
+        val lowBattery = target.batteryPct != null && target.batteryPct <= 20
         views.setImageViewBitmap(
             R.id.widget_control_digits,
             WidgetDotRenderer.renderDotText(
                 context = context,
                 text = readout,
-                textSizeSp = 28f,
-                colorInt = if (isArmed) 0xFFD71921.toInt() else Color.WHITE
+                textSizeSp = 26f,
+                colorInt = if (isArmed || lowBattery) 0xFFD71921.toInt() else Color.WHITE
             )
         )
 
-        views.setTextViewText(R.id.widget_control_target, targetName.uppercase())
-        views.setTextViewText(
-            R.id.widget_control_status,
-            when {
-                isArmed -> "HUNTING · 800MS"
-                targetConnected -> "CLAIMED · SECURE"
-                else -> "READY FOR BUS"
-            }
+        views.setTextViewText(R.id.widget_control_target, target.name.uppercase())
+
+        val gaugeFraction = when {
+            isArmed -> remainingSec.toFloat() / totalSec.coerceAtLeast(1).toFloat()
+            targetConnected && target.batteryPct != null -> target.batteryPct / 100f
+            targetConnected -> 1f
+            else -> 0f
+        }
+        views.setImageViewBitmap(
+            R.id.widget_control_battery_bar,
+            WidgetDotRenderer.renderGaugeBar(
+                context = context,
+                fraction = gaugeFraction,
+                isAlert = isArmed || lowBattery
+            )
         )
+
+        val statusLabel = when {
+            isArmed -> "HUNTING · 800MS"
+            targetConnected && !target.codec.isNullOrBlank() -> "${target.codec} · SECURE"
+            targetConnected -> "CLAIMED · SECURE"
+            else -> "READY FOR BUS"
+        }
+        views.setTextViewText(R.id.widget_control_status, statusLabel)
         views.setTextColor(
             R.id.widget_control_status,
             if (isArmed) 0xFFD71921.toInt() else Color.WHITE

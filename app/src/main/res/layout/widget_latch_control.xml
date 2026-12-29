@@ -5,7 +5,7 @@
     android:layout_height="match_parent"
     android:background="@drawable/widget_nothing_surface"
     android:orientation="vertical"
-    android:padding="16dp">
+    android:padding="15dp">
 
     <!-- Header Row: LED + Doto Wordmark + Mode Pill -->
     <LinearLayout
@@ -25,7 +25,7 @@
         <ImageView
             android:id="@+id/widget_control_wordmark"
             android:layout_width="wrap_content"
-            android:layout_height="20dp"
+            android:layout_height="19dp"
             android:layout_marginStart="8dp"
             android:adjustViewBounds="true"
             android:contentDescription="@string/app_name"
@@ -53,21 +53,30 @@
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Recessed Dot-Matrix Instrument Readout -->
+    <!-- Recessed Hardware & Telemetry Deck -->
     <LinearLayout
         android:id="@+id/widget_control_meter"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="11dp"
-        android:layout_marginBottom="11dp"
+        android:layout_marginTop="10dp"
+        android:layout_marginBottom="10dp"
         android:layout_weight="1"
         android:background="@drawable/widget_nothing_recessed"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="14dp"
+        android:paddingStart="12dp"
         android:paddingTop="10dp"
         android:paddingEnd="14dp"
         android:paddingBottom="10dp">
+
+        <ImageView
+            android:id="@+id/widget_control_hw_icon"
+            android:layout_width="50dp"
+            android:layout_height="50dp"
+            android:layout_marginEnd="11dp"
+            android:contentDescription="@null"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_hw_earbuds" />
 
         <LinearLayout
             android:layout_width="0dp"
@@ -78,7 +87,7 @@
             <ImageView
                 android:id="@+id/widget_control_digits"
                 android:layout_width="wrap_content"
-                android:layout_height="32dp"
+                android:layout_height="29dp"
                 android:adjustViewBounds="true"
                 android:contentDescription="@null"
                 android:scaleType="fitStart" />
@@ -87,18 +96,27 @@
                 android:id="@+id/widget_control_target"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
+                android:layout_marginTop="2dp"
                 android:ellipsize="end"
                 android:fontFamily="monospace"
                 android:maxLines="1"
                 android:text="NO TARGET · TAP TO SELECT"
                 android:textColor="#FFA2A2AA"
                 android:textSize="10sp" />
+
+            <ImageView
+                android:id="@+id/widget_control_battery_bar"
+                android:layout_width="match_parent"
+                android:layout_height="5dp"
+                android:layout_marginTop="6dp"
+                android:contentDescription="@null"
+                android:scaleType="fitXY" />
         </LinearLayout>
 
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
             android:gravity="end"
             android:orientation="vertical">
 

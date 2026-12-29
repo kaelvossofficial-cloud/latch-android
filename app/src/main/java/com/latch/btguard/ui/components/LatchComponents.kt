@@ -1,5 +1,6 @@
 package com.latch.btguard.ui.components
 
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -19,6 +20,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -53,10 +55,16 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,6 +72,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.latch.btguard.ui.theme.LatchTypography
 import com.latch.btguard.ui.theme.LocalLatchColors
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * Tactile iOS-style press compression with spring rebound.
@@ -98,7 +108,6 @@ fun Modifier.springClickable(
 
 /**
  * Ambient liquid glass light backdrop behind the OLED / Alabaster canvas.
- * Radiates a calm monochrome pearl halo when idle, or a breathing crimson aura when armed.
  */
 @Composable
 fun LatchAmbientBackdrop(
@@ -127,7 +136,6 @@ fun LatchAmbientBackdrop(
     )
 
     Canvas(modifier = modifier.fillMaxSize()) {
-        // Subtle dot-matrix texture at top for industrial hardware DNA
         val dotColor = if (colors.isDark) Color(0x16FFFFFF) else Color(0x12000000)
         val spacing = 22.dp.toPx()
         val maxY = size.height * 0.42f
@@ -146,7 +154,6 @@ fun LatchAmbientBackdrop(
             y += spacing
         }
 
-        // Top-right soft liquid refraction orb
         val orb1Center = Offset(
             x = size.width * (0.78f - 0.08f * drift),
             y = size.height * (0.14f + 0.04f * drift)
@@ -161,7 +168,6 @@ fun LatchAmbientBackdrop(
             center = orb1Center
         )
 
-        // Bottom-left subtle counter-refraction orb behind the floating dock
         val orb2Center = Offset(
             x = size.width * (0.22f + 0.06f * drift),
             y = size.height * 0.88f
@@ -174,6 +180,224 @@ fun LatchAmbientBackdrop(
             ),
             radius = size.width * 0.65f,
             center = orb2Center
+        )
+    }
+}
+
+/**
+ * Full-precision concentric Radar Sweep visualizer with floating backgroundless
+ * Nano Banana hardware render in the center + live Battery Arc Ring when connected.
+ */
+@Composable
+fun LatchRadarVisualizer(
+    @DrawableRes hardwareDrawableRes: Int,
+    armed: Boolean,
+    connected: Boolean,
+    batteryPct: Int?,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalLatchColors.current
+    val infinite = rememberInfiniteTransition(label = "latchRadar")
+
+    val sweepAngle by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(
+                durationMillis = if (armed) 1650 else 6500,
+                easing = LinearEasing
+            ),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "radarSweepAngle"
+    )
+
+    val floatOffset by infinite.animateFloat(
+        initialValue = -3.5f,
+        targetValue = 3.5f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "hardwareFloat"
+    )
+
+    val pulsePhase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1500, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "radarPulse"
+    )
+
+    val animatedBatterySweep by animateFloatAsState(
+        targetValue = ((batteryPct ?: if (connected) 100 else 0).coerceIn(0, 100) / 100f) * 360f,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 260f),
+        label = "batteryArcSweep"
+    )
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(174.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val cx = size.width / 2f
+            val cy = size.height / 2f
+            val center = Offset(cx, cy)
+            val maxRadius = (size.minDimension / 2f) - 6.dp.toPx()
+
+            val ringColor = if (armed) {
+                colors.signalRed.copy(alpha = 0.28f)
+            } else {
+                colors.borderStrong.copy(alpha = 0.45f)
+            }
+
+            // Concentric dashed radar rings
+            val dash = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 6.dp.toPx()), 0f)
+            listOf(0.56f, 0.78f, 1.0f).forEach { factor ->
+                drawCircle(
+                    color = ringColor,
+                    radius = maxRadius * factor,
+                    center = center,
+                    style = Stroke(width = 1.dp.toPx(), pathEffect = dash)
+                )
+            }
+
+            // Subtle cardinal crosshair hairlines
+            val crossColor = colors.borderHairline.copy(alpha = 0.55f)
+            drawLine(crossColor, Offset(cx - maxRadius, cy), Offset(cx + maxRadius, cy), strokeWidth = 1.dp.toPx())
+            drawLine(crossColor, Offset(cx, cy - maxRadius), Offset(cx, cy + maxRadius), strokeWidth = 1.dp.toPx())
+
+            // Rotating Radar Sweep Cone (high-visibility crimson when armed, subtle pearl when standby)
+            val sweepColor = if (armed) colors.signalRed else colors.inkPrimary
+            val sweepAlpha = if (armed) 0.34f else 0.10f
+            rotate(degrees = sweepAngle, pivot = center) {
+                drawArc(
+                    brush = Brush.sweepGradient(
+                        0.0f to Color.Transparent,
+                        0.72f to Color.Transparent,
+                        1.0f to sweepColor.copy(alpha = sweepAlpha),
+                        center = center
+                    ),
+                    startAngle = 0f,
+                    sweepAngle = 360f,
+                    useCenter = true,
+                    topLeft = Offset(cx - maxRadius, cy - maxRadius),
+                    size = Size(maxRadius * 2f, maxRadius * 2f)
+                )
+                // Crisp leading radar beam line
+                drawLine(
+                    color = sweepColor.copy(alpha = if (armed) 0.85f else 0.25f),
+                    start = center,
+                    end = Offset(cx + maxRadius, cy),
+                    strokeWidth = if (armed) 1.6.dp.toPx() else 1.dp.toPx()
+                )
+            }
+
+            // Expanding sonar pulse & simulated target blips when Bus Mode is armed
+            if (armed) {
+                val r1 = maxRadius * (0.35f + 0.65f * pulsePhase)
+                drawCircle(
+                    color = colors.signalRed.copy(alpha = (1f - pulsePhase) * 0.45f),
+                    radius = r1,
+                    center = center,
+                    style = Stroke(width = 1.5.dp.toPx())
+                )
+
+                val blipAngles = listOf(38.0, 148.0, 275.0)
+                val blipRadii = listOf(0.76f, 0.88f, 0.68f)
+                blipAngles.forEachIndexed { idx, deg ->
+                    val rad = Math.toRadians(deg)
+                    val bx = cx + (maxRadius * blipRadii[idx]) * cos(rad).toFloat()
+                    val by = cy + (maxRadius * blipRadii[idx]) * sin(rad).toFloat()
+                    val blipAlpha = ((pulsePhase + idx * 0.33f) % 1f).let { 1f - it }
+                    drawCircle(
+                        color = colors.signalRed.copy(alpha = blipAlpha * 0.9f),
+                        radius = 3.2.dp.toPx(),
+                        center = Offset(bx, by)
+                    )
+                }
+            }
+
+            // Inner Battery Arc Ring around the floating hardware visual when connected
+            if (connected && !armed) {
+                val arcRadius = maxRadius * 0.56f
+                val arcColor = when {
+                    batteryPct != null && batteryPct <= 20 -> colors.signalRed
+                    else -> colors.inkPrimary
+                }
+                drawArc(
+                    color = arcColor,
+                    startAngle = -90f,
+                    sweepAngle = animatedBatterySweep,
+                    useCenter = false,
+                    topLeft = Offset(cx - arcRadius, cy - arcRadius),
+                    size = Size(arcRadius * 2f, arcRadius * 2f),
+                    style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
+        }
+
+        // Centered floating Nano Banana transparent PNG hardware visual
+        Image(
+            painter = painterResource(id = hardwareDrawableRes),
+            contentDescription = "Primary Bluetooth hardware",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .size(92.dp)
+                .offset(y = floatOffset.dp)
+        )
+    }
+}
+
+/**
+ * Compact industrial battery percentage pill with live fill bar.
+ */
+@Composable
+fun LatchBatteryPill(
+    batteryPct: Int,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalLatchColors.current
+    val pct = batteryPct.coerceIn(0, 100)
+    val isLow = pct <= 20
+    val accent = if (isLow) colors.signalRed else colors.inkPrimary
+    val shape = RoundedCornerShape(999.dp)
+
+    Row(
+        modifier = modifier
+            .clip(shape)
+            .background(colors.glassRecessed)
+            .border(1.dp, if (isLow) colors.signalRed else colors.borderStrong, shape)
+            .padding(horizontal = 9.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        // Mini hardware battery cell gauge
+        Box(
+            modifier = Modifier
+                .width(18.dp)
+                .height(9.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .border(1.dp, accent.copy(alpha = 0.7f), RoundedCornerShape(3.dp))
+                .padding(1.5.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(pct / 100f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(1.5.dp))
+                    .background(accent)
+            )
+        }
+        Text(
+            text = "$pct%",
+            style = LatchTypography.monoBadge,
+            color = accent
         )
     }
 }
@@ -220,10 +444,6 @@ fun LatchLedDot(
     )
 }
 
-/**
- * Liquid Glass hardware card with frosted translucency, top-edge specular sheen,
- * and diagonal light-catching rim refraction.
- */
 @Composable
 fun LatchCard(
     modifier: Modifier = Modifier,
@@ -281,9 +501,6 @@ fun LatchCard(
     }
 }
 
-/**
- * Animated sonar radar ripple canvas for the armed Bus Mode meter.
- */
 @Composable
 fun LatchBusSonarOverlay(
     armed: Boolean,
@@ -318,9 +535,6 @@ fun LatchBusSonarOverlay(
     }
 }
 
-/**
- * iOS-style rolling digit transition for live timers and KPI counters.
- */
 @Composable
 fun LatchRollingText(
     text: String,
@@ -401,9 +615,6 @@ fun LatchMechanicalSwitch(
     }
 }
 
-/**
- * iOS-style Liquid Glass segmented control with a smoothly gliding spring pill indicator.
- */
 @Composable
 fun LatchSegmentedControl(
     options: List<String>,
@@ -438,7 +649,6 @@ fun LatchSegmentedControl(
             label = "segSlideOffset"
         )
 
-        // Sliding liquid active pill
         Box(
             modifier = Modifier
                 .offset(x = indicatorOffset)

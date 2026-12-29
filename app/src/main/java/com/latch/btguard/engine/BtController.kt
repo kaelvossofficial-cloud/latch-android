@@ -166,7 +166,7 @@ object ShizukuBridge {
 
 /**
  * Standard Android Bluetooth controller using public BluetoothProfile proxies,
- * RFCOMM A2DP wake-up nudge, and safe reflection fallback when permitted by ROM.
+ * battery telemetry reflection, A2DP codec inspection, and RFCOMM wake-up nudge.
  */
 class StandardBtController(private val context: Context) : BtController {
 
@@ -207,6 +207,46 @@ class StandardBtController(private val context: Context) : BtController {
         runCatching { adapter.getProfileProxy(context.applicationContext, serviceListener, BluetoothProfile.HEADSET) }
     }
 
+    /**
+     * Reads the Bluetooth device's reported battery level (0..100) via Android's hidden
+     * BluetoothDevice.getBatteryLevel() API, returning null when unavailable (-1).
+     */
+    @SuppressLint("MissingPermission")
+    fun getBatteryLevel(device: BluetoothDevice): Int? {
+        if (!PermissionHelper.hasBluetoothConnect(context)) return null
+        return runCatching {
+            val method = BluetoothDevice::class.java.getMethod("getBatteryLevel")
+            val level = (method.invoke(device) as? Int) ?: -1
+            if (level in 0..100) level else null
+        }.getOrNull()
+    }
+
+    /**
+     * Reads the active A2DP audio codec (LDAC, aptX HD, aptX, AAC, SBC) for a connected device.
+     */
+    @SuppressLint("MissingPermission")
+    fun getActiveCodecLabel(device: BluetoothDevice): String? {
+        if (!PermissionHelper.hasBluetoothConnect(context)) return null
+        val proxy = a2dpProxy ?: return null
+        return runCatching {
+            val getStatus = proxy.javaClass.getMethod("getCodecStatus", BluetoothDevice::class.java)
+            val status = getStatus.invoke(proxy, device) ?: return@runCatching null
+            val getConfig = status.javaClass.getMethod("getCodecConfig")
+            val config = getConfig.invoke(status) ?: return@runCatching null
+            val getType = config.javaClass.getMethod("getCodecType")
+            val codecType = (getType.invoke(config) as? Int) ?: return@runCatching null
+            when (codecType) {
+                0 -> "SBC"
+                1 -> "AAC"
+                2 -> "aptX"
+                3 -> "aptX HD"
+                4 -> "LDAC"
+                5 -> "LC3"
+                else -> "HD"
+            }
+        }.getOrNull()
+    }
+
     @SuppressLint("MissingPermission")
     override suspend fun isAudioConnected(device: BluetoothDevice): Boolean {
         if (!PermissionHelper.hasBluetoothConnect(context)) return false
@@ -233,7 +273,6 @@ class StandardBtController(private val context: Context) : BtController {
         if (!PermissionHelper.hasBluetoothConnect(context)) return@withContext false
         warmUpProfiles()
 
-        // 1. Try direct profile proxy connect via reflection (works on permissive ROMs / Android < 13)
         var requested = false
         a2dpProxy?.let { proxy ->
             runCatching {
@@ -249,7 +288,6 @@ class StandardBtController(private val context: Context) : BtController {
         }
         if (requested) return@withContext true
 
-        // 2. Non-privileged fallback: short RFCOMM page-scan wake-up nudge for A2DP Audio Sink UUID
         withTimeoutOrNull(600L) {
             runCatching {
                 val socket = device.createInsecureRfcommSocketToServiceRecord(A2DP_SINK_UUID)

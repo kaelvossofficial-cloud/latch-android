@@ -9,6 +9,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -46,10 +47,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.latch.btguard.ui.BtDeviceItem
 import com.latch.btguard.ui.LatchViewModel
+import com.latch.btguard.ui.components.LatchBatteryPill
 import com.latch.btguard.ui.components.LatchCard
 import com.latch.btguard.ui.components.LatchLedDot
 import com.latch.btguard.ui.components.LatchMechanicalSwitch
@@ -63,9 +67,12 @@ import com.latch.btguard.ui.theme.LocalLatchColors
 @Composable
 fun DevicesScreen(
     devices: List<BtDeviceItem>,
+    busyMac: String?,
     hasBtPermission: Boolean,
     onStarDevice: (String) -> Unit,
     onToggleTrust: (String, Boolean) -> Unit,
+    onConnectDevice: (String) -> Unit,
+    onDisconnectDevice: (String) -> Unit,
     onAddManualDevice: (String, String) -> Unit,
     onRefresh: () -> Unit,
     onOpenBtSettings: () -> Unit,
@@ -102,7 +109,7 @@ fun DevicesScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "STAR = BUS TARGET · SWITCH = TRUSTED",
+                    text = "STAR = TARGET · TAP CONNECT",
                     style = LatchTypography.monoBadge,
                     color = colors.inkSecondary
                 )
@@ -235,8 +242,11 @@ fun DevicesScreen(
             items(filtered, key = { it.macAddress }) { dev ->
                 DeviceRowCard(
                     device = dev,
+                    isBusy = busyMac.equals(dev.macAddress, ignoreCase = true),
                     onStar = { onStarDevice(dev.macAddress) },
                     onToggleTrust = { onToggleTrust(dev.macAddress, it) },
+                    onConnect = { onConnectDevice(dev.macAddress) },
+                    onDisconnect = { onDisconnectDevice(dev.macAddress) },
                     modifier = Modifier.animateItem()
                 )
             }
@@ -247,8 +257,11 @@ fun DevicesScreen(
 @Composable
 private fun DeviceRowCard(
     device: BtDeviceItem,
+    isBusy: Boolean,
     onStar: () -> Unit,
     onToggleTrust: (Boolean) -> Unit,
+    onConnect: () -> Unit,
+    onDisconnect: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalLatchColors.current
@@ -268,18 +281,40 @@ private fun DeviceRowCard(
 
     LatchCard(
         modifier = modifier,
-        cornerRadius = 18.dp,
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+        cornerRadius = 20.dp,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 13.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Transparent Nano Banana Hardware Thumbnail
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.glassRecessed)
+                    .border(
+                        1.dp,
+                        if (device.isConnected) colors.inkPrimary.copy(alpha = 0.4f) else colors.borderHairline,
+                        RoundedCornerShape(14.dp)
+                    )
+                    .padding(4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    painter = painterResource(id = device.category.drawableRes),
+                    contentDescription = device.category.shortLabel,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
             Column(modifier = Modifier.weight(1f)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     LatchLedDot(armed = false, connected = device.isConnected, size = 7.dp)
                     Text(
@@ -294,7 +329,7 @@ private fun DeviceRowCard(
                         LatchTag(text = "TARGET")
                     }
                 }
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = buildString {
                         append(device.macAddress)
@@ -306,9 +341,51 @@ private fun DeviceRowCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-            }
 
-            Spacer(modifier = Modifier.width(10.dp))
+                // Live Battery + Codec Row when connected
+                if (device.batteryLevel != null || !device.codecLabel.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        device.batteryLevel?.let { pct ->
+                            LatchBatteryPill(batteryPct = pct)
+                        }
+                        device.codecLabel?.let { codec ->
+                            LatchTag(text = codec)
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Bottom Quick Action Row: 1-Tap Connect/Drop + Primary Star + Trust Switch
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            if (device.isBonded) {
+                LatchSmallPillButton(
+                    text = when {
+                        isBusy -> "Working..."
+                        device.isConnected -> "Disconnect"
+                        else -> "Connect"
+                    },
+                    solid = !device.isConnected && !isBusy,
+                    accentRed = device.isConnected && !isBusy,
+                    onClick = {
+                        if (!isBusy) {
+                            if (device.isConnected) onDisconnect() else onConnect()
+                        }
+                    }
+                )
+            } else {
+                LatchTag(text = "PRE-TRUSTED")
+            }
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,

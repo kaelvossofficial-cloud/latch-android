@@ -27,8 +27,8 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Listens to ACL_CONNECTED, A2DP/HFP connection state changes, and PAIRING_REQUEST
- * to enforce the trusted Bluetooth MAC whitelist.
+ * Listens to ACL_CONNECTED, A2DP/HFP connection state changes, BATTERY_LEVEL_CHANGED,
+ * and PAIRING_REQUEST to enforce the trusted Bluetooth MAC whitelist and stream live telemetry.
  */
 class BtGuardReceiver : BroadcastReceiver() {
 
@@ -60,10 +60,24 @@ class BtGuardReceiver : BroadcastReceiver() {
                 return
             }
 
+            ACTION_BATTERY_LEVEL_CHANGED -> {
+                val device = extractDevice(intent) ?: return
+                val mac = device.address?.uppercase(Locale.US) ?: return
+                val level = intent.getIntExtra(EXTRA_BATTERY_LEVEL, -1)
+                if (mac.equals(settings.primaryTargetMac, ignoreCase = true) && level in 0..100) {
+                    BusModeStateHolder.updateBusState {
+                        it.copy(targetBatteryPct = level)
+                    }
+                }
+                return
+            }
+
             BluetoothAdapter.ACTION_STATE_CHANGED -> {
                 val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
                 if (state == BluetoothAdapter.STATE_OFF) {
-                    BusModeStateHolder.updateBusState { it.copy(targetConnected = false) }
+                    BusModeStateHolder.updateBusState {
+                        it.copy(targetConnected = false, targetBatteryPct = null, targetCodec = null)
+                    }
                     BusModeTileService.requestSync(context)
                 }
                 return
@@ -76,6 +90,8 @@ class BtGuardReceiver : BroadcastReceiver() {
                     BusModeStateHolder.updateBusState {
                         it.copy(
                             targetConnected = false,
+                            targetBatteryPct = null,
+                            targetCodec = null,
                             statusText = if (it.isArmed) it.statusText else "READY FOR BUS"
                         )
                     }
@@ -100,6 +116,8 @@ class BtGuardReceiver : BroadcastReceiver() {
                         BusModeStateHolder.updateBusState {
                             it.copy(
                                 targetConnected = false,
+                                targetBatteryPct = null,
+                                targetCodec = null,
                                 statusText = if (it.isArmed) it.statusText else "READY FOR BUS"
                             )
                         }
@@ -138,10 +156,19 @@ class BtGuardReceiver : BroadcastReceiver() {
 
         val settings = store.snapshot()
 
-        // Track primary target connection status live
+        // Track primary target connection status, battery, and active codec live
         if (mac.equals(settings.primaryTargetMac, ignoreCase = true) && !isPairingRequest) {
+            val std = BtControllerFactory.getStandard(context)
+            val battery = std.getBatteryLevel(device)
+            val codec = std.getActiveCodecLabel(device)
             BusModeStateHolder.updateBusState {
-                it.copy(targetConnected = true, targetName = deviceName, targetMac = mac)
+                it.copy(
+                    targetConnected = true,
+                    targetName = deviceName,
+                    targetMac = mac,
+                    targetBatteryPct = battery ?: it.targetBatteryPct,
+                    targetCodec = codec ?: it.targetCodec
+                )
             }
             BusModeTileService.requestSync(context)
         }
@@ -220,6 +247,9 @@ class BtGuardReceiver : BroadcastReceiver() {
     }
 
     companion object {
+        private const val ACTION_BATTERY_LEVEL_CHANGED = "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED"
+        private const val EXTRA_BATTERY_LEVEL = "android.bluetooth.device.extra.BATTERY_LEVEL"
+
         private val recentEvents = ConcurrentHashMap<String, Long>()
 
         private fun isDuplicateEvent(key: String, windowMs: Long): Boolean {
