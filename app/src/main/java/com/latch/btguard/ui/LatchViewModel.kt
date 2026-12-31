@@ -7,26 +7,27 @@ import android.bluetooth.BluetoothManager
 import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.latch.btguard.data.CustomDeviceProfile
 import com.latch.btguard.data.LatchSettingsState
+import com.latch.btguard.data.LatchThemeMode
 import com.latch.btguard.data.WhitelistStore
 import com.latch.btguard.engine.BtControllerFactory
-import com.latch.btguard.engine.ShizukuBridge
-import com.latch.btguard.engine.ShizukuStatus
 import com.latch.btguard.service.BusModeRuntimeState
 import com.latch.btguard.service.BusModeService
 import com.latch.btguard.service.BusModeStateHolder
-import com.latch.btguard.service.GuardFirewallTileService
 import com.latch.btguard.service.GuardStandbyService
 import com.latch.btguard.service.IntruderBannerState
 import com.latch.btguard.util.DeviceCategory
+import com.latch.btguard.util.DeviceUtilities
 import com.latch.btguard.util.DeviceVisualMapper
 import com.latch.btguard.util.FindMyBudsHelper
 import com.latch.btguard.util.HapticsHelper
 import com.latch.btguard.util.NotificationHelper
 import com.latch.btguard.util.OemShortcuts
 import com.latch.btguard.util.PermissionHelper
+import com.latch.btguard.util.SingleBudController
+import com.latch.btguard.util.TileSyncManager
 import com.latch.btguard.util.TopBarAndWidgetShortcuts
-import com.latch.btguard.widget.LatchWidgetUpdater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,13 +40,16 @@ import java.util.Locale
 
 data class BtDeviceItem(
     val name: String,
+    val systemName: String,
     val macAddress: String,
     val isBonded: Boolean,
     val isConnected: Boolean,
     val isTrusted: Boolean,
     val isPrimary: Boolean,
+    val priorityRank: Int? = null, // 1, 2, or 3 for Multi-Bud Fleet
     val batteryLevel: Int? = null,
     val codecLabel: String? = null,
+    val uptimeLabel: String? = null,
     val category: DeviceCategory = DeviceCategory.EARBUDS
 )
 
@@ -53,7 +57,9 @@ data class SystemHealthState(
     val hasBluetoothPermissions: Boolean = false,
     val hasNotificationPermission: Boolean = false,
     val isBluetoothEnabled: Boolean = false,
-    val isBatteryExempt: Boolean = false
+    val isBatteryExempt: Boolean = false,
+    val isSystemMonoAudioOn: Boolean = false,
+    val isAuracastSupported: Boolean = false
 )
 
 class LatchViewModel(application: Application) : AndroidViewModel(application) {
@@ -70,7 +76,6 @@ class LatchViewModel(application: Application) : AndroidViewModel(application) {
 
     val busState: StateFlow<BusModeRuntimeState> = BusModeStateHolder.busState
     val intruderBanner: StateFlow<IntruderBannerState?> = BusModeStateHolder.intruderBanner
-    val shizukuStatus: StateFlow<ShizukuStatus> = ShizukuBridge.status
 
     private val _settingsLoaded = MutableStateFlow(false)
     val settingsLoaded: StateFlow<Boolean> = _settingsLoaded.asStateFlow()
@@ -85,7 +90,6 @@ class LatchViewModel(application: Application) : AndroidViewModel(application) {
     val busyMac: StateFlow<String?> = _busyMac.asStateFlow()
 
     init {
-        ShizukuBridge.init()
         viewModelScope.launch {
             store.stateFlow.collect { st ->
                 _settingsLoaded.value = true
@@ -99,16 +103,15 @@ class LatchViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 GuardStandbyService.sync(appContext, st.statusBarControlsEnabled)
-                GuardFirewallTileService.requestSync(appContext)
-                LatchWidgetUpdater.updateAll(appContext)
+                TileSyncManager.syncAll(appContext)
             }
         }
     }
 
     fun refreshAll() {
-        ShizukuBridge.refreshStatus()
         viewModelScope.launch {
             refreshSystemHealthAndDevices(settings.value)
+            TileSyncManager.syncAll(appContext)
         }
     }
 
@@ -120,43 +123,57 @@ class LatchViewModel(application: Application) : AndroidViewModel(application) {
         val adapter = btManager?.adapter
         val btEnabled = runCatching { adapter?.isEnabled == true }.getOrDefault(false)
         val batteryExempt = OemShortcuts.isIgnoringBatteryOptimizations(appContext)
+        val standard = BtControllerFactory.getStandard(appContext)
 
         _health.value = SystemHealthState(
             hasBluetoothPermissions = hasBt,
             hasNotificationPermission = hasNotif,
             isBluetoothEnabled = btEnabled,
-            isBatteryExempt = batteryExempt
+            isBatteryExempt = batteryExempt,
+            isSystemMonoAudioOn = SingleBudController.isSystemMonoAudioEnabled(appContext),
+            isAuracastSupported = standard.isAuracastSupported()
         )
 
+        val priorities = st.allPriorityMacs
         val result = linkedMapOf<String, BtDeviceItem>()
         if (hasBt && adapter != null) {
-            val standard = BtControllerFactory.getStandard(appContext)
             standard.warmUpProfiles()
             val bonded: Set<BluetoothDevice> = runCatching { adapter.bondedDevices }.getOrNull().orEmpty()
             for (dev in bonded) {
                 val mac = dev.address?.uppercase(Locale.US) ?: continue
-                val name = runCatching { dev.name }.getOrNull()?.takeIf { it.isNotBlank() } ?: mac
+                val sysName = runCatching { dev.name }.getOrNull()?.takeIf { it.isNotBlank() } ?: mac
+                val displayName = st.resolveDisplayName(mac, sysName)
                 val connected = standard.isAudioConnected(dev)
+                if (connected) DeviceUtilities.markConnected(mac)
                 val battery = if (connected) standard.getBatteryLevel(dev) else null
                 val codec = if (connected) standard.getActiveCodecLabel(dev) else null
-                val category = DeviceVisualMapper.classify(dev, name)
-                val isPrimary = mac.equals(st.primaryTargetMac, ignoreCase = true)
+                val profile = st.deviceProfiles[mac]
+                val category = profile?.iconCategoryName
+                    ?.let { runCatching { DeviceCategory.valueOf(it) }.getOrNull() }
+                    ?: DeviceVisualMapper.classify(dev, displayName)
+                val rankIdx = priorities.indexOfFirst { it.equals(mac, ignoreCase = true) }
+                val isPrimary = rankIdx == 0 || mac.equals(st.primaryTargetMac, ignoreCase = true)
                 val isTrusted = st.trustedMacs.any { it.equals(mac, ignoreCase = true) }
+
                 result[mac] = BtDeviceItem(
-                    name = name,
+                    name = displayName,
+                    systemName = sysName,
                     macAddress = mac,
                     isBonded = true,
                     isConnected = connected,
                     isTrusted = isTrusted,
                     isPrimary = isPrimary,
+                    priorityRank = if (rankIdx >= 0) rankIdx + 1 else null,
                     batteryLevel = battery,
                     codecLabel = codec,
+                    uptimeLabel = if (connected) DeviceUtilities.formatUptime(mac) else null,
                     category = category
                 )
+
                 if (isPrimary && !busState.value.isArmed) {
                     BusModeStateHolder.updateBusState {
                         it.copy(
-                            targetName = name,
+                            targetName = displayName,
                             targetMac = mac,
                             targetConnected = connected,
                             targetBatteryPct = battery,
@@ -171,24 +188,31 @@ class LatchViewModel(application: Application) : AndroidViewModel(application) {
         for (manual in st.manualDevices) {
             val mac = manual.macAddress.uppercase(Locale.US)
             if (!result.containsKey(mac)) {
-                val isPrimary = mac.equals(st.primaryTargetMac, ignoreCase = true)
+                val displayName = st.resolveDisplayName(mac, manual.name)
+                val profile = st.deviceProfiles[mac]
+                val category = profile?.iconCategoryName
+                    ?.let { runCatching { DeviceCategory.valueOf(it) }.getOrNull() }
+                    ?: DeviceVisualMapper.classifyNameOnly(displayName)
+                val rankIdx = priorities.indexOfFirst { it.equals(mac, ignoreCase = true) }
+                val isPrimary = rankIdx == 0 || mac.equals(st.primaryTargetMac, ignoreCase = true)
                 val isTrusted = st.trustedMacs.any { it.equals(mac, ignoreCase = true) }
                 result[mac] = BtDeviceItem(
-                    name = manual.name,
+                    name = displayName,
+                    systemName = manual.name,
                     macAddress = mac,
                     isBonded = false,
                     isConnected = false,
                     isTrusted = isTrusted,
                     isPrimary = isPrimary,
-                    batteryLevel = null,
-                    codecLabel = null,
-                    category = DeviceVisualMapper.classifyNameOnly(manual.name)
+                    priorityRank = if (rankIdx >= 0) rankIdx + 1 else null,
+                    category = category
                 )
             }
         }
 
         val sorted = result.values.sortedWith(
             compareByDescending<BtDeviceItem> { it.isPrimary }
+                .thenBy { it.priorityRank ?: 99 }
                 .thenByDescending { it.isConnected }
                 .thenByDescending { it.isTrusted }
                 .thenBy { it.name.lowercase(Locale.US) }
@@ -205,11 +229,11 @@ class LatchViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val adapter = (appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
                 val dev = runCatching { adapter?.getRemoteDevice(cleanMac) }.getOrNull() ?: return@launch
-                val controller = BtControllerFactory.resolve(appContext, settings.value.preferShizuku)
+                val controller = BtControllerFactory.resolve(appContext)
                 controller.tryConnectAudio(dev)
                 delay(1200L)
                 refreshSystemHealthAndDevices(settings.value)
-                LatchWidgetUpdater.updateAll(appContext)
+                TileSyncManager.syncAll(appContext)
             } finally {
                 _busyMac.value = null
             }
@@ -225,15 +249,27 @@ class LatchViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val adapter = (appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
                 val dev = runCatching { adapter?.getRemoteDevice(cleanMac) }.getOrNull() ?: return@launch
-                val controller = BtControllerFactory.resolve(appContext, settings.value.preferShizuku)
+                val controller = BtControllerFactory.resolve(appContext)
                 controller.disconnectDevice(dev)
                 delay(900L)
                 refreshSystemHealthAndDevices(settings.value)
-                LatchWidgetUpdater.updateAll(appContext)
+                TileSyncManager.syncAll(appContext)
             } finally {
                 _busyMac.value = null
             }
         }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun switchFleetAudioTarget(mac: String) {
+        haptics.tickClick(settings.value.hapticsEnabled)
+        connectDevice(mac)
+        DeviceUtilities.openMediaOutputSwitcher(appContext)
+    }
+
+    fun openMediaOutputSwitcher() {
+        haptics.tickClick(settings.value.hapticsEnabled)
+        DeviceUtilities.openMediaOutputSwitcher(appContext)
     }
 
     fun pingPrimaryBuds() {
@@ -270,8 +306,48 @@ class LatchViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             store.setGuardEnabled(enabled)
             GuardStandbyService.sync(appContext, settings.value.statusBarControlsEnabled)
-            GuardFirewallTileService.requestSync(appContext)
-            LatchWidgetUpdater.updateAll(appContext)
+            TileSyncManager.syncAll(appContext)
+        }
+    }
+
+    fun setSingleBudMode(enabled: Boolean) {
+        haptics.tickClick(settings.value.hapticsEnabled)
+        viewModelScope.launch {
+            val st = settings.value
+            store.setSingleBudModeEnabled(enabled)
+            SingleBudController.applySingleBudState(appContext, enabled, st.singleBudSafeVolumePct)
+            TileSyncManager.syncAll(appContext)
+        }
+    }
+
+    fun openMonoAudioAccessibility() {
+        haptics.tickClick(settings.value.hapticsEnabled)
+        SingleBudController.openAccessibilityAudioSettings(appContext)
+    }
+
+    @SuppressLint("MissingPermission")
+    fun saveDeviceProfile(profile: CustomDeviceProfile) {
+        haptics.tickClick(settings.value.hapticsEnabled)
+        viewModelScope.launch(Dispatchers.IO) {
+            store.saveDeviceProfile(profile)
+            // Also sync Android 11+ BluetoothDevice.setAlias() when bonded
+            if (PermissionHelper.hasBluetoothConnect(appContext)) {
+                val adapter = (appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+                val dev = runCatching { adapter?.getRemoteDevice(profile.macAddress) }.getOrNull()
+                if (dev != null) {
+                    BtControllerFactory.resolve(appContext).setDeviceAlias(dev, profile.customName)
+                }
+            }
+            refreshSystemHealthAndDevices(store.snapshot())
+            TileSyncManager.syncAll(appContext)
+        }
+    }
+
+    fun togglePriorityStar(mac: String) {
+        haptics.tickClick(settings.value.hapticsEnabled)
+        viewModelScope.launch {
+            store.togglePriorityTarget(mac)
+            TileSyncManager.syncAll(appContext)
         }
     }
 
@@ -280,84 +356,50 @@ class LatchViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             store.setStatusBarControlsEnabled(enabled)
             GuardStandbyService.sync(appContext, enabled)
+            TileSyncManager.syncAll(appContext)
         }
     }
 
     fun addBusTileToTopBar() {
         haptics.tickClick(settings.value.hapticsEnabled)
         TopBarAndWidgetShortcuts.requestAddBusModeTile(appContext) { msg ->
-            BusModeStateHolder.showBanner(
-                IntruderBannerState(
-                    title = "Top Bar · Bus Mode Tile",
-                    description = msg,
-                    deviceName = "LATCH",
-                    macAddress = "",
-                    showActions = false
-                )
-            )
+            showInfoBanner("Top Bar · LATCH Bus", msg)
         }
     }
 
     fun addGuardTileToTopBar() {
         haptics.tickClick(settings.value.hapticsEnabled)
         TopBarAndWidgetShortcuts.requestAddGuardTile(appContext) { msg ->
-            BusModeStateHolder.showBanner(
-                IntruderBannerState(
-                    title = "Top Bar · Guard Tile",
-                    description = msg,
-                    deviceName = "LATCH",
-                    macAddress = "",
-                    showActions = false
-                )
-            )
+            showInfoBanner("Top Bar · LATCH Guard", msg)
+        }
+    }
+
+    fun addMonoTileToTopBar() {
+        haptics.tickClick(settings.value.hapticsEnabled)
+        TopBarAndWidgetShortcuts.requestAddMonoTile(appContext) { msg ->
+            showInfoBanner("Top Bar · LATCH Mono", msg)
+        }
+    }
+
+    fun pinPodWidget() {
+        haptics.tickClick(settings.value.hapticsEnabled)
+        if (!TopBarAndWidgetShortcuts.requestPinPodWidget(appContext)) {
+            showInfoBanner("Add LATCH · Pod (2×2)", "Long-press your home screen → Widgets → select LATCH · Pod (2×2).")
         }
     }
 
     fun pinCompactWidget() {
         haptics.tickClick(settings.value.hapticsEnabled)
-        val ok = TopBarAndWidgetShortcuts.requestPinCompactWidget(appContext)
-        if (!ok) {
-            BusModeStateHolder.showBanner(
-                IntruderBannerState(
-                    title = "Add LATCH · Bus Pill Widget",
-                    description = "Long-press your home screen → Widgets → select LATCH · Bus Pill (3×1).",
-                    deviceName = "LATCH",
-                    macAddress = "",
-                    showActions = false
-                )
-            )
+        if (!TopBarAndWidgetShortcuts.requestPinCompactWidget(appContext)) {
+            showInfoBanner("Add LATCH · Capsule (3×1)", "Long-press your home screen → Widgets → select LATCH · Capsule (3×1).")
         }
     }
 
     fun pinControlWidget() {
         haptics.tickClick(settings.value.hapticsEnabled)
-        val ok = TopBarAndWidgetShortcuts.requestPinControlWidget(appContext)
-        if (!ok) {
-            BusModeStateHolder.showBanner(
-                IntruderBannerState(
-                    title = "Add LATCH · Control Deck",
-                    description = "Long-press your home screen → Widgets → select LATCH · Control Deck (4×2).",
-                    deviceName = "LATCH",
-                    macAddress = "",
-                    showActions = false
-                )
-            )
+        if (!TopBarAndWidgetShortcuts.requestPinControlWidget(appContext)) {
+            showInfoBanner("Add LATCH · Fleet Deck (4×2)", "Long-press your home screen → Widgets → select LATCH · Fleet Deck (4×2).")
         }
-    }
-
-    fun setPreferShizuku(enabled: Boolean) {
-        haptics.tickClick(settings.value.hapticsEnabled)
-        viewModelScope.launch {
-            store.setPreferShizuku(enabled)
-            if (enabled) {
-                ShizukuBridge.requestPermission()
-            }
-        }
-    }
-
-    fun requestShizukuBinding(): Boolean {
-        haptics.tickClick(settings.value.hapticsEnabled)
-        return ShizukuBridge.requestPermission()
     }
 
     fun setHapticsEnabled(enabled: Boolean) {
@@ -367,7 +409,10 @@ class LatchViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setBusModeTimeout(seconds: Int) {
         haptics.tickClick(settings.value.hapticsEnabled)
-        viewModelScope.launch { store.setBusModeTimeout(seconds) }
+        viewModelScope.launch {
+            store.setBusModeTimeout(seconds)
+            TileSyncManager.syncAll(appContext)
+        }
     }
 
     fun setIdleOffMin(minutes: Int) {
@@ -375,9 +420,30 @@ class LatchViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { store.setIdleOffMin(minutes) }
     }
 
-    fun setDarkOledTheme(dark: Boolean) {
+    fun setThemeMode(mode: LatchThemeMode) {
         haptics.tickClick(settings.value.hapticsEnabled)
-        viewModelScope.launch { store.setDarkOledTheme(dark) }
+        viewModelScope.launch {
+            store.setThemeMode(mode)
+            TileSyncManager.syncAll(appContext)
+        }
+    }
+
+    fun setWidgetLightMode(light: Boolean) {
+        haptics.tickClick(settings.value.hapticsEnabled)
+        viewModelScope.launch {
+            store.setWidgetLightMode(light)
+            TileSyncManager.syncAll(appContext)
+        }
+    }
+
+    fun setLowBatteryAlertPct(pct: Int) {
+        haptics.tickClick(settings.value.hapticsEnabled)
+        viewModelScope.launch { store.setLowBatteryAlertPct(pct) }
+    }
+
+    fun setVolumeMemoryEnabled(enabled: Boolean) {
+        haptics.tickClick(settings.value.hapticsEnabled)
+        viewModelScope.launch { store.setVolumeMemoryEnabled(enabled) }
     }
 
     fun setOnboardingCompleted(completed: Boolean) {
@@ -385,18 +451,9 @@ class LatchViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { store.setOnboardingCompleted(completed) }
     }
 
-    fun setPrimaryTarget(mac: String) {
-        haptics.tickClick(settings.value.hapticsEnabled)
-        viewModelScope.launch {
-            store.setPrimaryTarget(mac)
-        }
-    }
-
     fun setDeviceTrusted(mac: String, trusted: Boolean) {
         haptics.tickClick(settings.value.hapticsEnabled)
-        viewModelScope.launch {
-            store.setTrusted(mac, trusted)
-        }
+        viewModelScope.launch { store.setTrusted(mac, trusted) }
     }
 
     fun addManualDevice(name: String, macInput: String) {
@@ -404,9 +461,7 @@ class LatchViewModel(application: Application) : AndroidViewModel(application) {
         val cleanMac = macInput.trim().uppercase(Locale.US)
         if (cleanName.isBlank() || !MAC_REGEX.matches(cleanMac)) return
         haptics.tickClick(settings.value.hapticsEnabled)
-        viewModelScope.launch {
-            store.addManualDevice(cleanName, cleanMac)
-        }
+        viewModelScope.launch { store.addManualDevice(cleanName, cleanMac) }
     }
 
     fun trustFromLog(name: String, mac: String) {
@@ -453,9 +508,22 @@ class LatchViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { store.clearLogs() }
     }
 
+    suspend fun exportBackupJson(): String = store.exportBackupJson()
+
+    fun importBackupJson(rawJson: String) {
+        viewModelScope.launch {
+            val ok = store.importBackupJson(rawJson)
+            if (ok) {
+                showInfoBanner("Backup Restored", "Your trusted fleet, custom names, and settings have been restored.")
+                TileSyncManager.syncAll(appContext)
+            } else {
+                showInfoBanner("Restore Failed", "Selected file is not a valid LATCH v1.4 JSON backup.")
+            }
+        }
+    }
+
     fun triggerTestIntruderAlert() {
         val st = settings.value
-        val autoKick = st.preferShizuku && shizukuStatus.value.isReady
         val testName = "Redmi Buds 4 (Test)"
         val testMac = "7C:9A:1D:44:B2:01"
         haptics.alertIntruder(st.hapticsEnabled)
@@ -464,13 +532,13 @@ class LatchViewModel(application: Application) : AndroidViewModel(application) {
                 type = "blocked",
                 deviceName = testName,
                 macAddress = testMac,
-                detail = if (autoKick) "Test kick · 140ms via Shizuku" else "Test alert (Alert-Only mode)",
+                detail = "Test alert · Native Whitelist Guard",
                 incrementBlocked = true
             )
             BusModeStateHolder.showBanner(
                 IntruderBannerState(
-                    title = if (autoKick) "Kicked $testName" else "Unknown Device: $testName",
-                    description = "$testMac · " + if (autoKick) "Disconnected in 140ms via Shizuku." else "Tap BT Settings or Trust Forever.",
+                    title = "Unknown Device: $testName",
+                    description = "$testMac · Tap BT Settings to disconnect or Trust Forever.",
                     deviceName = testName,
                     macAddress = testMac,
                     showActions = true
@@ -479,11 +547,21 @@ class LatchViewModel(application: Application) : AndroidViewModel(application) {
             NotificationHelper.showIntruderHeadsUp(
                 context = appContext,
                 deviceName = testName,
-                macAddress = testMac,
-                wasAutoKicked = autoKick,
-                elapsedMs = 140L
+                macAddress = testMac
             )
         }
+    }
+
+    private fun showInfoBanner(title: String, desc: String) {
+        BusModeStateHolder.showBanner(
+            IntruderBannerState(
+                title = title,
+                description = desc,
+                deviceName = "LATCH",
+                macAddress = "",
+                showActions = false
+            )
+        )
     }
 
     companion object {

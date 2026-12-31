@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.latch.btguard.BuildConfig
 import com.latch.btguard.R
 import com.latch.btguard.data.LatchSettingsState
-import com.latch.btguard.engine.ShizukuStatus
+import com.latch.btguard.data.LatchThemeMode
 import com.latch.btguard.ui.SystemHealthState
 import com.latch.btguard.ui.components.LatchCard
 import com.latch.btguard.ui.components.LatchLedDot
@@ -42,21 +42,25 @@ import com.latch.btguard.ui.theme.LocalLatchColors
 @Composable
 fun SettingsScreen(
     settings: LatchSettingsState,
-    shizukuStatus: ShizukuStatus,
     health: SystemHealthState,
     onTimeoutChange: (Int) -> Unit,
-    onPreferShizukuChange: (Boolean) -> Unit,
-    onRequestShizuku: () -> Unit,
     onOpenBatteryExemption: () -> Unit,
     onOpenAutoLaunch: () -> Unit,
     onHapticsChange: (Boolean) -> Unit,
     onIdleOffChange: (Int) -> Unit,
-    onThemeChange: (Boolean) -> Unit,
+    onThemeModeChange: (LatchThemeMode) -> Unit,
+    onWidgetLightModeChange: (Boolean) -> Unit,
+    onLowBatteryAlertChange: (Int) -> Unit,
+    onVolumeMemoryChange: (Boolean) -> Unit,
     onStatusBarControlsChange: (Boolean) -> Unit,
     onAddBusTile: () -> Unit,
     onAddGuardTile: () -> Unit,
+    onAddMonoTile: () -> Unit,
+    onPinPodWidget: () -> Unit,
     onPinCompactWidget: () -> Unit,
     onPinControlWidget: () -> Unit,
+    onExportBackup: () -> Unit,
+    onImportBackup: () -> Unit,
     onOpenTutorial: () -> Unit,
     onTestIntruderAlert: () -> Unit,
     onOpenBtSettings: () -> Unit
@@ -68,16 +72,25 @@ fun SettingsScreen(
     val idleOptions = listOf(0, 2, 5)
     val idleIndex = idleOptions.indexOf(settings.idleOffMin).let { if (it < 0) 0 else it }
 
+    val lowBatOptions = listOf(0, 10, 20)
+    val lowBatIndex = lowBatOptions.indexOf(settings.lowBatteryAlertPct).let { if (it < 0) 2 else it }
+
+    val themeIndex = when (settings.themeMode) {
+        LatchThemeMode.DARK_OLED -> 0
+        LatchThemeMode.PURE_WHITE -> 1
+        LatchThemeMode.SYSTEM_AUTO -> 2
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Phone Top Bar (Status Bar & Quick Settings)
+        // Quick Settings Top Navbar Tiles (Auto-Synced)
         item(key = "top_bar_controls") {
             LatchCard {
                 Text(
-                    text = "PHONE TOP BAR · STATUS & QUICK SETTINGS",
+                    text = "TOP NAVBAR · AUTO-SYNCED QUICK TILES",
                     style = LatchTypography.microHeader,
                     color = colors.inkSecondary
                 )
@@ -85,7 +98,7 @@ fun SettingsScreen(
 
                 LatchSettingRow(
                     title = "Top Shade Quick Controls",
-                    subtitle = "Pin monochrome LATCH icon in top bar with 1-tap Arm Bus & Pause Guard buttons",
+                    subtitle = "Pin LATCH quick actions in the notification shade",
                     showDivider = true
                 ) {
                     LatchMechanicalSwitch(
@@ -96,136 +109,77 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = "ADD TO QUICK SETTINGS TOP BAR (1-TAP)",
+                    text = "ADD TO QUICK SETTINGS (AUTO-TURNS OFF WITH APP)",
                     style = LatchTypography.monoBadge,
                     color = colors.inkSecondary
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    LatchSmallPillButton(
-                        text = "+ Bus Mode Tile",
-                        solid = true,
-                        onClick = onAddBusTile,
-                        modifier = Modifier.weight(1f)
-                    )
-                    LatchSmallPillButton(
-                        text = "+ Guard Tile",
-                        onClick = onAddGuardTile,
-                        modifier = Modifier.weight(1f)
-                    )
+                    LatchSmallPillButton(text = "+ Bus", solid = true, onClick = onAddBusTile, modifier = Modifier.weight(1f))
+                    LatchSmallPillButton(text = "+ Guard", onClick = onAddGuardTile, modifier = Modifier.weight(1f))
+                    LatchSmallPillButton(text = "+ Mono", onClick = onAddMonoTile, modifier = Modifier.weight(1f))
                 }
             }
         }
 
-        // Nothing-Style Home Screen Widgets
-        item(key = "nothing_widgets") {
+        // DOT.-Style Frosted Glass Home Screen Widgets
+        item(key = "dot_widgets") {
             LatchCard {
                 Text(
-                    text = "NOTHING-STYLE HOME WIDGETS",
+                    text = "DOT. FROSTED GLASS HOME WIDGETS",
+                    style = LatchTypography.microHeader,
+                    color = colors.inkSecondary
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                LatchSettingRow(
+                    title = "Pure White Widget Surface",
+                    subtitle = "Toggle frosted Dark OLED (#1B1B1B) vs Pure White (#FFFFFF) glass widgets",
+                    showDivider = true
+                ) {
+                    LatchMechanicalSwitch(
+                        checked = settings.widgetLightMode,
+                        onCheckedChange = onWidgetLightModeChange
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    LatchSmallPillButton(text = "Pod 2×2", solid = true, onClick = onPinPodWidget, modifier = Modifier.weight(1f))
+                    LatchSmallPillButton(text = "Deck 4×2", onClick = onPinControlWidget, modifier = Modifier.weight(1f))
+                    LatchSmallPillButton(text = "Pill 3×1", onClick = onPinCompactWidget, modifier = Modifier.weight(1f))
+                }
+            }
+        }
+
+        // Theme Engine (Dark OLED / Pure White / Auto)
+        item(key = "appearance") {
+            LatchCard {
+                Text(
+                    text = "SURFACE THEME · LIQUID GLASS",
                     style = LatchTypography.microHeader,
                     color = colors.inkSecondary
                 )
                 Spacer(modifier = Modifier.height(10.dp))
-
-                // Miniature Nothing-Style Widget Visual Preview Strip
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(Color(0xFF0A0A0C))
-                        .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp))
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            LatchLedDot(armed = true, connected = true, size = 7.dp)
-                            Text(
-                                text = "LATCH.",
-                                style = LatchTypography.wordmark,
-                                color = Color.White
-                            )
+                LatchSegmentedControl(
+                    options = listOf("Dark OLED", "Pure White", "Auto"),
+                    selectedIndex = themeIndex,
+                    containerColor = colors.glassRecessed,
+                    onSelect = { idx ->
+                        val next = when (idx) {
+                            1 -> LatchThemeMode.PURE_WHITE
+                            2 -> LatchThemeMode.SYSTEM_AUTO
+                            else -> LatchThemeMode.DARK_OLED
                         }
-                        Text(
-                            text = "DOT-MATRIX BUS PILL & CONTROL DECK",
-                            style = LatchTypography.monoBadge,
-                            color = Color(0xFFA2A2AA)
-                        )
+                        onThemeModeChange(next)
                     }
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(Color.White)
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                    ) {
-                        Text(
-                            text = "ARM ${settings.busModeTimeoutSec}S",
-                            style = LatchTypography.monoBadge,
-                            color = Color.Black
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    LatchSmallPillButton(
-                        text = "Pin Bus Pill (3×1)",
-                        solid = true,
-                        onClick = onPinCompactWidget,
-                        modifier = Modifier.weight(1f)
-                    )
-                    LatchSmallPillButton(
-                        text = "Pin Control (4×2)",
-                        onClick = onPinControlWidget,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
-
-        // Visual Guide & Walkthrough Card
-        item(key = "guide_card") {
-            LatchCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "HOW TO USE LATCH",
-                            style = LatchTypography.microHeader,
-                            color = colors.inkSecondary
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Visual Walkthrough & Setup Guide",
-                            style = LatchTypography.itemTitle,
-                            color = colors.inkPrimary
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Bus Mode flow, Quick Settings tile, and 60s Shizuku guide.",
-                            style = LatchTypography.body,
-                            color = colors.inkSecondary
-                        )
-                    }
-                    LatchSmallPillButton(
-                        text = "Open Guide",
-                        solid = true,
-                        onClick = onOpenTutorial
-                    )
-                }
+                )
             }
         }
 
@@ -247,45 +201,57 @@ fun SettingsScreen(
             }
         }
 
-        // Enforcement & Hardware
-        item(key = "hardware_enforcement") {
+        // Consumer Audio & Battery Utilities
+        item(key = "consumer_utilities") {
             LatchCard {
                 Text(
-                    text = "ENFORCEMENT & HARDWARE",
+                    text = "AUDIO & BATTERY UTILITIES",
                     style = LatchTypography.microHeader,
                     color = colors.inkSecondary
                 )
                 Spacer(modifier = Modifier.height(4.dp))
 
-                val shizukuSub = when {
-                    shizukuStatus.isServiceBound -> "Shizuku active · Shell UID auto-kick (<200ms)"
-                    shizukuStatus.isReady -> "Shizuku granted · Binding privileged service"
-                    shizukuStatus.isRunning -> "Shizuku running · Tap Grant to enable Auto-Kick"
-                    else -> "Shizuku not running · Running in Alert-Only fallback"
-                }
-
                 LatchSettingRow(
-                    title = "Shizuku Auto-Kick",
-                    subtitle = shizukuSub
+                    title = "Per-Device Volume Memory",
+                    subtitle = "Automatically restore each device's saved volume when it connects",
+                    showDivider = true
                 ) {
-                    if (shizukuStatus.isRunning && !shizukuStatus.isPermissionGranted) {
-                        LatchSmallPillButton(
-                            text = "Grant",
-                            solid = true,
-                            onClick = onRequestShizuku
-                        )
-                    } else {
-                        LatchMechanicalSwitch(
-                            checked = settings.preferShizuku,
-                            onCheckedChange = onPreferShizukuChange
-                        )
-                    }
+                    LatchMechanicalSwitch(
+                        checked = settings.volumeMemoryEnabled,
+                        onCheckedChange = onVolumeMemoryChange
+                    )
                 }
 
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "LOW-BATTERY ALERT THRESHOLD",
+                    style = LatchTypography.monoBadge,
+                    color = colors.inkSecondary
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                LatchSegmentedControl(
+                    options = listOf("Off", "10%", "20%"),
+                    selectedIndex = lowBatIndex,
+                    containerColor = colors.glassRecessed,
+                    onSelect = { idx -> onLowBatteryAlertChange(lowBatOptions[idx]) }
+                )
+            }
+        }
+
+        // Device Reliability & Haptics (100% Native, Zero Shizuku)
+        item(key = "hardware_reliability") {
+            LatchCard {
+                Text(
+                    text = "DEVICE RELIABILITY & HAPTICS",
+                    style = LatchTypography.microHeader,
+                    color = colors.inkSecondary
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+
                 LatchSettingRow(
-                    title = "Realme Battery Exemption",
+                    title = "Battery Exemption",
                     subtitle = if (health.isBatteryExempt) {
-                        "Exempt · ColorOS won't kill guard receiver"
+                        "Exempt · Realme UI / Android won't kill guard receiver"
                     } else {
                         "Not exempt · Tap to disable optimization"
                     }
@@ -301,15 +267,12 @@ fun SettingsScreen(
                     title = "ColorOS / Realme Auto-Launch",
                     subtitle = "Allow LATCH to stay alive across reboots"
                 ) {
-                    LatchSmallPillButton(
-                        text = "Open",
-                        onClick = onOpenAutoLaunch
-                    )
+                    LatchSmallPillButton(text = "Open", onClick = onOpenAutoLaunch)
                 }
 
                 LatchSettingRow(
                     title = "Haptic Tick on Claim",
-                    subtitle = "Crisp vibration when earbuds latch",
+                    subtitle = "Crisp mechanical vibration when earbuds latch",
                     showDivider = false
                 ) {
                     LatchMechanicalSwitch(
@@ -317,24 +280,6 @@ fun SettingsScreen(
                         onCheckedChange = onHapticsChange
                     )
                 }
-            }
-        }
-
-        // Theme Switcher (Dark OLED / Light Alabaster)
-        item(key = "appearance") {
-            LatchCard {
-                Text(
-                    text = "SURFACE THEME · LIQUID GLASS",
-                    style = LatchTypography.microHeader,
-                    color = colors.inkSecondary
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                LatchSegmentedControl(
-                    options = listOf("Dark OLED", "Light Alabaster"),
-                    selectedIndex = if (settings.darkOledTheme) 0 else 1,
-                    containerColor = colors.glassRecessed,
-                    onSelect = { idx -> onThemeChange(idx == 0) }
-                )
             }
         }
 
@@ -356,11 +301,11 @@ fun SettingsScreen(
             }
         }
 
-        // Diagnostics & Quick Tools
-        item(key = "diagnostics") {
+        // JSON Backup & Restore + Diagnostics
+        item(key = "backup_and_tools") {
             LatchCard {
                 Text(
-                    text = "DIAGNOSTICS & QUICK TOOLS",
+                    text = "BACKUP & DIAGNOSTICS",
                     style = LatchTypography.microHeader,
                     color = colors.inkSecondary
                 )
@@ -369,17 +314,17 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    LatchSmallPillButton(
-                        text = "Test Intruder Alert",
-                        solid = true,
-                        onClick = onTestIntruderAlert,
-                        modifier = Modifier.weight(1f)
-                    )
-                    LatchSmallPillButton(
-                        text = "BT Settings",
-                        onClick = onOpenBtSettings,
-                        modifier = Modifier.weight(1f)
-                    )
+                    LatchSmallPillButton(text = "Export JSON", solid = true, onClick = onExportBackup, modifier = Modifier.weight(1f))
+                    LatchSmallPillButton(text = "Import JSON", onClick = onImportBackup, modifier = Modifier.weight(1f))
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    LatchSmallPillButton(text = "Test Alert", onClick = onTestIntruderAlert, modifier = Modifier.weight(1f))
+                    LatchSmallPillButton(text = "BT Settings", onClick = onOpenBtSettings, modifier = Modifier.weight(1f))
+                    LatchSmallPillButton(text = "Guide", onClick = onOpenTutorial, modifier = Modifier.weight(1f))
                 }
             }
         }
@@ -410,7 +355,7 @@ fun SettingsScreen(
                             color = colors.inkPrimary
                         )
                         Text(
-                            text = "Bluetooth Bus Mode & Whitelist Guard",
+                            text = "100% Native Android · Liquid Glass Edition",
                             style = LatchTypography.monoSub,
                             color = colors.inkSecondary
                         )

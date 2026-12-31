@@ -1,7 +1,9 @@
 package com.latch.btguard.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,9 +17,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -25,16 +30,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.latch.btguard.data.LatchSettingsState
-import com.latch.btguard.engine.ShizukuStatus
 import com.latch.btguard.service.BusModeRuntimeState
 import com.latch.btguard.ui.BtDeviceItem
 import com.latch.btguard.ui.SystemHealthState
 import com.latch.btguard.ui.components.LatchBatteryPill
 import com.latch.btguard.ui.components.LatchBusSonarOverlay
 import com.latch.btguard.ui.components.LatchCard
+import com.latch.btguard.ui.components.LatchLedDot
 import com.latch.btguard.ui.components.LatchMechanicalSwitch
 import com.latch.btguard.ui.components.LatchPillButton
 import com.latch.btguard.ui.components.LatchProgressBar
@@ -42,20 +49,25 @@ import com.latch.btguard.ui.components.LatchRadarVisualizer
 import com.latch.btguard.ui.components.LatchRollingText
 import com.latch.btguard.ui.components.LatchSmallPillButton
 import com.latch.btguard.ui.components.LatchTag
+import com.latch.btguard.ui.components.liquidGlassSurface
+import com.latch.btguard.ui.components.springClickable
 import com.latch.btguard.ui.theme.LatchTypography
 import com.latch.btguard.ui.theme.LocalLatchColors
-import com.latch.btguard.util.DeviceCategory
 import com.latch.btguard.util.DeviceVisualMapper
 
 @Composable
 fun GuardScreen(
     settings: LatchSettingsState,
     busState: BusModeRuntimeState,
-    shizukuStatus: ShizukuStatus,
     health: SystemHealthState,
     primaryDevice: BtDeviceItem?,
+    connectedFleet: List<BtDeviceItem>,
     onToggleBusMode: () -> Unit,
     onToggleGuard: (Boolean) -> Unit,
+    onToggleSingleBud: (Boolean) -> Unit,
+    onOpenMonoAccessibility: () -> Unit,
+    onSwitchFleetDevice: (String) -> Unit,
+    onOpenMediaOutput: () -> Unit,
     onPingBuds: () -> Unit,
     onOpenDevices: () -> Unit,
     onOpenLogs: () -> Unit,
@@ -64,10 +76,10 @@ fun GuardScreen(
     onFixBatteryOptimization: () -> Unit
 ) {
     val colors = LocalLatchColors.current
-    val autoKickEffective = settings.preferShizuku && shizukuStatus.isReady
     val isConnected = primaryDevice?.isConnected == true || busState.targetConnected
     val liveBattery = primaryDevice?.batteryLevel ?: busState.targetBatteryPct
     val liveCodec = primaryDevice?.codecLabel ?: busState.targetCodec
+    val uptimeLabel = primaryDevice?.uptimeLabel
     val deviceCategory = primaryDevice?.category
         ?: DeviceVisualMapper.classifyNameOnly(busState.targetName)
 
@@ -91,17 +103,17 @@ fun GuardScreen(
             item(key = "battery_warn") {
                 WarningChipCard(
                     title = "Battery Optimization Active",
-                    subtitle = "Disable optimization so Realme UI / Android doesn't kill the guard receiver.",
+                    subtitle = "Disable optimization so Realme UI / Android keeps the guard receiver alive.",
                     actionLabel = "Exempt",
                     onAction = onFixBatteryOptimization
                 )
             }
         }
 
-        // Hero Primary Target Card with Live Radar Sweep, Transparent Hardware Visual & Battery Telemetry
+        // Hero Primary Target Card with Radar Sweep, Floating Hardware Visual, Battery, Single-Bud & Bus Controls
         item(key = "primary_target") {
             LatchCard(
-                cornerRadius = 26.dp,
+                cornerRadius = 28.dp,
                 highlightArmed = busState.isArmed,
                 contentPadding = PaddingValues(18.dp)
             ) {
@@ -125,14 +137,15 @@ fun GuardScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Spacer(modifier = Modifier.height(3.dp))
-                        val macLabel = primaryDevice?.macAddress ?: busState.targetMac
                         val connWord = when {
                             busState.isArmed -> "SCANNING"
+                            isConnected && !uptimeLabel.isNullOrBlank() -> "CONNECTED · $uptimeLabel"
                             isConnected -> "CONNECTED"
                             else -> "STANDBY"
                         }
+                        val macLabel = primaryDevice?.macAddress ?: busState.targetMac
                         Text(
-                            text = if (macLabel != null) "$macLabel · $connWord" else "Tap Devices to star your earbuds",
+                            text = if (macLabel != null) "$connWord · ${macLabel.takeLast(8)}" else "Tap Devices to star your earbuds",
                             style = LatchTypography.monoSub,
                             color = colors.inkSecondary,
                             maxLines = 1,
@@ -149,15 +162,19 @@ fun GuardScreen(
                         if (liveBattery != null) {
                             LatchBatteryPill(batteryPct = liveBattery)
                         }
-                        if (!liveCodec.isNullOrBlank()) {
-                            LatchTag(text = liveCodec)
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (!liveCodec.isNullOrBlank()) {
+                                LatchTag(text = liveCodec)
+                            }
+                            if (settings.singleBudModeEnabled) {
+                                LatchTag(text = "1-BUD MONO", isAlert = true)
+                            }
                         }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Interactive Radar Sweep + Floating Transparent Hardware Render
                 LatchRadarVisualizer(
                     hardwareDrawableRes = deviceCategory.drawableRes,
                     armed = busState.isArmed,
@@ -167,8 +184,8 @@ fun GuardScreen(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Recessed Liquid Glass Bus Meter + Live Animated Sonar Waves
-                val meterShape = RoundedCornerShape(18.dp)
+                // Recessed Liquid Glass Bus Meter
+                val meterShape = RoundedCornerShape(20.dp)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -176,7 +193,7 @@ fun GuardScreen(
                         .background(colors.glassRecessed)
                         .border(
                             1.dp,
-                            if (busState.isArmed) colors.signalRed.copy(alpha = 0.45f) else colors.borderHairline,
+                            if (busState.isArmed) colors.signalRed.copy(alpha = 0.50f) else colors.borderHairline,
                             meterShape
                         )
                 ) {
@@ -236,6 +253,7 @@ fun GuardScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
+                // Primary Action Row: Arm Bus Mode + Ping + Media Output
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -248,6 +266,7 @@ fun GuardScreen(
                             "ARM BUS MODE (${settings.busModeTimeoutSec}s)"
                         },
                         secondary = busState.isArmed,
+                        accentRed = busState.isArmed,
                         onClick = {
                             if (primaryDevice == null && settings.primaryTargetMac == null) {
                                 onOpenDevices()
@@ -263,6 +282,147 @@ fun GuardScreen(
                             text = "Ping",
                             onClick = onPingBuds
                         )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Single-Bud Mono Quick Bar inside Hero Card
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(colors.glassRecessed)
+                        .border(1.dp, colors.borderHairline, RoundedCornerShape(16.dp))
+                        .padding(horizontal = 13.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "SINGLE-BUD MONO",
+                            style = LatchTypography.monoBadge,
+                            color = colors.inkPrimary
+                        )
+                        Text(
+                            text = if (settings.singleBudModeEnabled) {
+                                "Safe ${settings.singleBudSafeVolumePct}% cap active" +
+                                    if (health.isSystemMonoAudioOn) " · OS Mono ON" else " · Tap for OS Mono"
+                            } else {
+                                "Safe volume cap + 1-ear mono downmix helper"
+                            },
+                            style = LatchTypography.monoSub,
+                            color = colors.inkSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (settings.singleBudModeEnabled && !health.isSystemMonoAudioOn) {
+                            LatchSmallPillButton(
+                                text = "OS Mono",
+                                onClick = onOpenMonoAccessibility
+                            )
+                        }
+                        LatchMechanicalSwitch(
+                            checked = settings.singleBudModeEnabled,
+                            onCheckedChange = onToggleSingleBud
+                        )
+                    }
+                }
+            }
+        }
+
+        // Multi-Bud Active Fleet Strip (visible whenever 1+ devices are connected)
+        if (connectedFleet.isNotEmpty()) {
+            item(key = "active_fleet") {
+                LatchCard(
+                    cornerRadius = 22.dp,
+                    contentPadding = PaddingValues(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            LatchLedDot(armed = false, connected = true, size = 7.dp)
+                            Text(
+                                text = "ACTIVE FLEET (${connectedFleet.size} LIVE)",
+                                style = LatchTypography.microHeader,
+                                color = colors.inkSecondary
+                            )
+                        }
+                        LatchSmallPillButton(
+                            text = if (health.isAuracastSupported) "Output / Auracast" else "Audio Output",
+                            onClick = onOpenMediaOutput
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        connectedFleet.forEach { dev ->
+                            val isActive = dev.isPrimary
+                            val pillShape = RoundedCornerShape(18.dp)
+                            Row(
+                                modifier = Modifier
+                                    .liquidGlassSurface(
+                                        shape = pillShape,
+                                        cornerRadiusDp = 18.dp,
+                                        blurRadius = 16.dp,
+                                        tintColor = if (isActive) colors.glassSurface else colors.glassRecessed,
+                                        borderColor = if (isActive) colors.inkPrimary.copy(alpha = 0.55f) else colors.borderHairline
+                                    )
+                                    .springClickable(pressedScale = 0.95f) { onSwitchFleetDevice(dev.macAddress) }
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Image(
+                                    painter = painterResource(id = dev.category.drawableRes),
+                                    contentDescription = dev.name,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                                Column {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = dev.name,
+                                            style = LatchTypography.itemTitle,
+                                            color = colors.inkPrimary,
+                                            maxLines = 1
+                                        )
+                                        dev.batteryLevel?.let { pct ->
+                                            Text(
+                                                text = "$pct%",
+                                                style = LatchTypography.monoBadge,
+                                                color = if (pct <= 20) colors.signalRed else colors.inkSecondary
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = if (isActive) "ACTIVE TARGET" else "TAP TO SWITCH",
+                                        style = LatchTypography.monoBadge,
+                                        color = colors.inkMuted
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -295,7 +455,7 @@ fun GuardScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
                 ) {
                     Text(
-                        text = "BLOCKED",
+                        text = "ALERTED",
                         style = LatchTypography.microHeader,
                         color = colors.inkSecondary
                     )
@@ -328,13 +488,10 @@ fun GuardScreen(
                     )
                 }
                 Spacer(modifier = Modifier.height(10.dp))
-                val desc = when {
-                    !settings.guardEnabled ->
-                        "Whitelist Firewall is paused. Any previously paired Bluetooth device can connect."
-                    autoKickEffective ->
-                        "Only trusted MAC addresses may stay connected. Unknown devices are kicked automatically via Shizuku."
-                    else ->
-                        "Alert-Only mode active. Unknown devices trigger a vibrating heads-up prompt with 1-tap BT Settings."
+                val desc = if (!settings.guardEnabled) {
+                    "Whitelist Firewall is paused. Any previously paired Bluetooth device can connect silently."
+                } else {
+                    "Native guard active. Unknown Bluetooth connections fire an instant vibrating alert with 1-tap BT Settings, Approve Once, or Trust Forever."
                 }
                 Text(
                     text = desc,
@@ -357,10 +514,7 @@ fun GuardScreen(
                         style = LatchTypography.microHeader,
                         color = colors.inkSecondary
                     )
-                    LatchSmallPillButton(
-                        text = "All Logs",
-                        onClick = onOpenLogs
-                    )
+                    LatchSmallPillButton(text = "All Logs", onClick = onOpenLogs)
                 }
                 Spacer(modifier = Modifier.height(10.dp))
 
@@ -389,16 +543,12 @@ fun GuardScreen(
                             )
                         }
                         Spacer(modifier = Modifier.width(8.dp))
-                        LatchSmallPillButton(
-                            text = "Guide",
-                            solid = true,
-                            onClick = onOpenTutorial
-                        )
+                        LatchSmallPillButton(text = "Guide", solid = true, onClick = onOpenTutorial)
                     }
                 } else {
                     val isBlocked = latest.type == "blocked"
                     val tagText = when (latest.type) {
-                        "blocked" -> "KICKED"
+                        "blocked" -> "ALERT"
                         "allowed" -> "ALLOWED"
                         else -> "LATCHED"
                     }
@@ -461,24 +611,12 @@ private fun WarningChipCard(
                     modifier = Modifier.size(18.dp)
                 )
                 Column {
-                    Text(
-                        text = title,
-                        style = LatchTypography.itemTitle,
-                        color = colors.inkPrimary
-                    )
-                    Text(
-                        text = subtitle,
-                        style = LatchTypography.body,
-                        color = colors.inkSecondary
-                    )
+                    Text(text = title, style = LatchTypography.itemTitle, color = colors.inkPrimary)
+                    Text(text = subtitle, style = LatchTypography.body, color = colors.inkSecondary)
                 }
             }
             Spacer(modifier = Modifier.width(10.dp))
-            LatchSmallPillButton(
-                text = actionLabel,
-                solid = true,
-                onClick = onAction
-            )
+            LatchSmallPillButton(text = actionLabel, solid = true, onClick = onAction)
         }
     }
 }

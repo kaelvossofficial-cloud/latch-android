@@ -1,6 +1,5 @@
 package com.latch.btguard.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -11,10 +10,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -46,20 +41,14 @@ import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,7 +61,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.latch.btguard.R
-import com.latch.btguard.engine.ShizukuStatus
 import com.latch.btguard.ui.SystemHealthState
 import com.latch.btguard.ui.components.LatchAmbientBackdrop
 import com.latch.btguard.ui.components.LatchCard
@@ -80,7 +68,6 @@ import com.latch.btguard.ui.components.LatchLedDot
 import com.latch.btguard.ui.components.LatchPillButton
 import com.latch.btguard.ui.components.LatchSmallPillButton
 import com.latch.btguard.ui.components.LatchTag
-import com.latch.btguard.ui.components.springClickable
 import com.latch.btguard.ui.theme.LatchTypography
 import com.latch.btguard.ui.theme.LocalLatchColors
 import kotlinx.coroutines.launch
@@ -88,14 +75,12 @@ import kotlinx.coroutines.launch
 @Composable
 fun OnboardingOverlay(
     health: SystemHealthState,
-    shizukuStatus: ShizukuStatus,
     onRequestPermissions: () -> Unit,
     onOpenBatteryExemption: () -> Unit,
-    onRequestShizuku: () -> Unit,
     onFinish: () -> Unit
 ) {
     val colors = LocalLatchColors.current
-    val pagerState = rememberPagerState(pageCount = { 4 })
+    val pagerState = rememberPagerState(pageCount = { 3 })
     val scope = rememberCoroutineScope()
 
     Box(
@@ -105,10 +90,9 @@ fun OnboardingOverlay(
             .windowInsetsPadding(WindowInsets.statusBars)
             .navigationBarsPadding()
     ) {
-        LatchAmbientBackdrop(armed = pagerState.currentPage == 1 || pagerState.currentPage == 2)
+        LatchAmbientBackdrop(armed = pagerState.currentPage == 1)
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top Bar: Step badge + Skip
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -116,14 +100,13 @@ fun OnboardingOverlay(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                LatchTag(text = "GUIDE · 0${pagerState.currentPage + 1} / 04")
+                LatchTag(text = "GUIDE · 0${pagerState.currentPage + 1} / 03")
                 LatchSmallPillButton(
-                    text = if (pagerState.currentPage == 3) "Done" else "Skip",
+                    text = if (pagerState.currentPage == 2) "Done" else "Skip",
                     onClick = onFinish
                 )
             }
 
-            // Visual Pager Content
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.weight(1f)
@@ -131,18 +114,14 @@ fun OnboardingOverlay(
                 when (page) {
                     0 -> WelcomeVisualPage()
                     1 -> BusModeHowToPage()
-                    2 -> WhitelistShizukuPage(shizukuStatus = shizukuStatus)
-                    3 -> QuickSetupChecklistPage(
+                    2 -> QuickSetupChecklistPage(
                         health = health,
-                        shizukuStatus = shizukuStatus,
                         onRequestPermissions = onRequestPermissions,
-                        onOpenBatteryExemption = onOpenBatteryExemption,
-                        onRequestShizuku = onRequestShizuku
+                        onOpenBatteryExemption = onOpenBatteryExemption
                     )
                 }
             }
 
-            // Bottom Liquid Glass Controls + Elastic Page Dots
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -154,7 +133,7 @@ fun OnboardingOverlay(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    repeat(4) { idx ->
+                    repeat(3) { idx ->
                         val active = idx == pagerState.currentPage
                         val width by animateDpAsState(
                             targetValue = if (active) 28.dp else 8.dp,
@@ -185,26 +164,19 @@ fun OnboardingOverlay(
                             text = "Back",
                             secondary = true,
                             onClick = {
-                                scope.launch {
-                                    pagerState.animateScrollToPage(pagerState.currentPage - 1)
-                                }
+                                scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
                             },
                             modifier = Modifier.weight(0.36f)
                         )
                     }
 
-                    val isLast = pagerState.currentPage == 3
+                    val isLast = pagerState.currentPage == 2
                     LatchPillButton(
                         text = if (isLast) "ENTER LATCH." else "CONTINUE",
                         accentRed = isLast,
                         onClick = {
-                            if (isLast) {
-                                onFinish()
-                            } else {
-                                scope.launch {
-                                    pagerState.animateScrollToPage(pagerState.currentPage + 1)
-                                }
-                            }
+                            if (isLast) onFinish()
+                            else scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
                         },
                         modifier = Modifier.weight(0.64f)
                     )
@@ -238,7 +210,6 @@ private fun WelcomeVisualPage() {
     ) {
         Spacer(modifier = Modifier.height(6.dp))
 
-        // Animated Hero Logo with Liquid Glass Frame & Sonar Rings
         Box(
             modifier = Modifier.size(204.dp),
             contentAlignment = Alignment.Center
@@ -277,27 +248,22 @@ private fun WelcomeVisualPage() {
         }
 
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = "LATCH.",
-                style = LatchTypography.heroDisplay,
-                color = colors.inkPrimary
-            )
+            Text(text = "LATCH.", style = LatchTypography.heroDisplay, color = colors.inkPrimary)
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Own your Bluetooth on crowded buses. Claim your earbuds in under a second and kick unapproved devices automatically.",
+                text = "100% native Bluetooth control. Claim your earbuds in under a second, manage multiple buds, and stay protected with zero root or Shizuku.",
                 style = LatchTypography.body,
                 color = colors.inkSecondary,
                 textAlign = TextAlign.Center
             )
         }
 
-        // Two visual feature pillars
         LatchCard(cornerRadius = 22.dp, contentPadding = PaddingValues(16.dp)) {
             VisualFeatureRow(
                 icon = Icons.Outlined.Bolt,
                 accentRed = true,
-                title = "Sub-Second Bus Mode",
-                desc = "Polls your starred earbuds every 800ms before nearby phones can hijack them, then stops automatically."
+                title = "Multi-Bud Bus Mode & Single-Bud Mono",
+                desc = "Star up to 3 priority devices, switch active audio in one tap, or toggle safe Single-Bud Mono mode."
             )
             Spacer(modifier = Modifier.height(14.dp))
             Box(
@@ -310,8 +276,8 @@ private fun WelcomeVisualPage() {
             VisualFeatureRow(
                 icon = Icons.Outlined.Shield,
                 accentRed = false,
-                title = "MAC Whitelist Firewall",
-                desc = "Only trusted devices may stay connected. Unknown connections are auto-kicked via Shizuku or flagged instantly."
+                title = "Native Whitelist Guard & Auto-Synced Tiles",
+                desc = "Instant vibrating alerts for unknown connections, plus top-navbar Quick Settings tiles that stay synced."
             )
         }
     }
@@ -338,247 +304,48 @@ private fun BusModeHowToPage() {
             .padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text(
-            text = "HOW TO USE BUS MODE",
-            style = LatchTypography.microHeader,
-            color = colors.signalRed
-        )
-        Text(
-            text = "Tap once before you open your earbud case.",
-            style = LatchTypography.screenTitle,
-            color = colors.inkPrimary
-        )
+        Text(text = "HOW TO USE BUS MODE", style = LatchTypography.microHeader, color = colors.signalRed)
+        Text(text = "Tap once before you open your earbud case.", style = LatchTypography.screenTitle, color = colors.inkPrimary)
 
-        // Visual Mini Quick-Settings Tile Preview
-        LatchCard(
-            cornerRadius = 24.dp,
-            highlightArmed = true,
-            contentPadding = PaddingValues(16.dp)
-        ) {
+        LatchCard(cornerRadius = 24.dp, highlightArmed = true, contentPadding = PaddingValues(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(colors.invBg),
+                        modifier = Modifier.size(40.dp).clip(CircleShape).background(colors.invBg),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Lock,
-                            contentDescription = null,
-                            tint = colors.invInk,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Icon(imageVector = Icons.Outlined.Lock, contentDescription = null, tint = colors.invInk, modifier = Modifier.size(18.dp))
                     }
                     Column {
-                        Text(
-                            text = "LATCH Bus Mode",
-                            style = LatchTypography.itemTitle,
-                            color = colors.inkPrimary
-                        )
-                        Text(
-                            text = "Quick Settings Tile · Armed · 42s",
-                            style = LatchTypography.monoSub,
-                            color = colors.signalRed
-                        )
+                        Text(text = "LATCH Bus", style = LatchTypography.itemTitle, color = colors.inkPrimary)
+                        Text(text = "Quick Settings Tile · 42s · Daily Buds", style = LatchTypography.monoSub, color = colors.signalRed)
                     }
                 }
                 LatchLedDot(armed = true, connected = false, size = 10.dp)
             }
             Spacer(modifier = Modifier.height(14.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(CircleShape)
-                    .background(colors.borderHairline)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(progress)
-                        .height(6.dp)
-                        .clip(CircleShape)
-                        .background(colors.signalRed)
-                )
+            Box(modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(colors.borderHairline)) {
+                Box(modifier = Modifier.fillMaxWidth(progress).height(6.dp).clip(CircleShape).background(colors.signalRed))
             }
             Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "HUNTING TARGET · 800MS POLL → HAPTIC TICK ON CLAIM",
-                style = LatchTypography.monoBadge,
-                color = colors.inkSecondary
-            )
+            Text(text = "HUNTING TARGET · 800MS POLL → HAPTIC TICK ON CLAIM", style = LatchTypography.monoBadge, color = colors.inkSecondary)
         }
 
-        // 3 Step Cards
-        StepGuideCard(
-            step = "01",
-            icon = Icons.Outlined.Star,
-            title = "Star Your Earbuds",
-            desc = "Go to the Devices tab and tap the ★ Star button next to your primary earbuds. They are auto-trusted."
-        )
-        StepGuideCard(
-            step = "02",
-            icon = Icons.Outlined.Lock,
-            title = "Arm Before Popping The Lid",
-            desc = "Pull down Quick Settings and tap LATCH Bus Mode (or tap Arm Bus Mode in the app) right before opening your case."
-        )
-        StepGuideCard(
-            step = "03",
-            icon = Icons.Outlined.Bolt,
-            title = "Feel The Tick — You Won",
-            desc = "LATCH snaps A2DP/HFP audio to your phone in <1s, fires a crisp haptic tick, and stops itself to save battery."
-        )
-    }
-}
-
-@Composable
-private fun WhitelistShizukuPage(shizukuStatus: ShizukuStatus) {
-    val colors = LocalLatchColors.current
-    var showShizukuSteps by remember { mutableStateOf(false) }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Text(
-            text = "WHITELIST FIREWALL",
-            style = LatchTypography.microHeader,
-            color = colors.inkSecondary
-        )
-        Text(
-            text = "Two defense modes. Zero root required.",
-            style = LatchTypography.screenTitle,
-            color = colors.inkPrimary
-        )
-
-        // Mode A Card
-        LatchCard(
-            cornerRadius = 22.dp,
-            highlightArmed = shizukuStatus.isReady,
-            contentPadding = PaddingValues(16.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                LatchTag(text = "MODE A · RECOMMENDED", isAlert = true)
-                LatchTag(text = if (shizukuStatus.isReady) "ACTIVE" else "SHIZUKU")
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = "Auto-Kick via Shizuku (<200ms)",
-                style = LatchTypography.targetName,
-                color = colors.inkPrimary
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Silently disconnects unapproved Bluetooth devices in under 200ms and unlocks full privileged Fast-Claim without rooting your phone.",
-                style = LatchTypography.body,
-                color = colors.inkSecondary
-            )
-        }
-
-        // Mode B Card
-        LatchCard(cornerRadius = 22.dp, contentPadding = PaddingValues(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                LatchTag(text = "MODE B · BUILT-IN FALLBACK")
-                Icon(
-                    imageVector = Icons.Outlined.NotificationsActive,
-                    contentDescription = null,
-                    tint = colors.inkSecondary,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = "Alert-Only Watchdog",
-                style = LatchTypography.targetName,
-                color = colors.inkPrimary
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Works out-of-the-box without Shizuku. Fires a vibrating heads-up alert with one-tap BT Settings, Approve Once (30m), or Trust Forever.",
-                style = LatchTypography.body,
-                color = colors.inkSecondary
-            )
-        }
-
-        // Expandable 60-Second Shizuku Setup Guide
-        LatchCard(
-            cornerRadius = 18.dp,
-            contentPadding = PaddingValues(14.dp),
-            modifier = Modifier.springClickable { showShizukuSteps = !showShizukuSteps }
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "HOW TO ENABLE SHIZUKU IN 60 SECONDS",
-                    style = LatchTypography.monoBadge,
-                    color = colors.inkPrimary
-                )
-                Icon(
-                    imageVector = if (showShizukuSteps) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                    contentDescription = null,
-                    tint = colors.inkSecondary,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            AnimatedVisibility(
-                visible = showShizukuSteps,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
-            ) {
-                Column(
-                    modifier = Modifier.padding(top = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = "1. Install Shizuku from Play Store / GitHub.",
-                        style = LatchTypography.body,
-                        color = colors.inkSecondary
-                    )
-                    Text(
-                        text = "2. Open Shizuku → Start via Wireless Debugging (pair once with the 6-digit code).",
-                        style = LatchTypography.body,
-                        color = colors.inkSecondary
-                    )
-                    Text(
-                        text = "3. Return to LATCH → tap Grant on the next screen or in Setup. The badge turns AUTO-KICK.",
-                        style = LatchTypography.body,
-                        color = colors.inkSecondary
-                    )
-                }
-            }
-        }
+        StepGuideCard("01", Icons.Outlined.Star, "Star & Rename Your Buds", "Open Devices, star up to 3 priority buds, and tap the pencil icon to customize their names and volume memory.")
+        StepGuideCard("02", Icons.Outlined.Lock, "Arm From Top Bar or Widget", "Tap LATCH Bus in Quick Settings or your frosted DOT home widget right before opening your case.")
+        StepGuideCard("03", Icons.Outlined.Bolt, "Instant Claim & Auto-Off", "LATCH locks audio to your phone, fires a crisp haptic tick, and turns the Bus Mode tile off automatically.")
     }
 }
 
 @Composable
 private fun QuickSetupChecklistPage(
     health: SystemHealthState,
-    shizukuStatus: ShizukuStatus,
     onRequestPermissions: () -> Unit,
-    onOpenBatteryExemption: () -> Unit,
-    onRequestShizuku: () -> Unit
+    onOpenBatteryExemption: () -> Unit
 ) {
     val colors = LocalLatchColors.current
     val permsDone = health.hasBluetoothPermissions && health.hasNotificationPermission
@@ -590,21 +357,13 @@ private fun QuickSetupChecklistPage(
             .padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text(
-            text = "PRE-FLIGHT CHECKLIST",
-            style = LatchTypography.microHeader,
-            color = colors.inkSecondary
-        )
-        Text(
-            text = "Ready your phone in 3 quick taps.",
-            style = LatchTypography.screenTitle,
-            color = colors.inkPrimary
-        )
+        Text(text = "PRE-FLIGHT CHECKLIST", style = LatchTypography.microHeader, color = colors.inkSecondary)
+        Text(text = "Ready your phone in 2 quick taps.", style = LatchTypography.screenTitle, color = colors.inkPrimary)
 
         ChecklistItemCard(
             icon = Icons.Outlined.Bluetooth,
             title = "Bluetooth & Alerts",
-            subtitle = if (permsDone) "Granted — LATCH can see paired buds & alert you." else "Required to read paired devices & fire heads-up alerts.",
+            subtitle = if (permsDone) "Granted — LATCH can see paired buds & fire alerts." else "Required to read paired devices & fire heads-up alerts.",
             done = permsDone,
             actionLabel = if (permsDone) "Ready" else "Grant",
             onAction = onRequestPermissions
@@ -619,32 +378,11 @@ private fun QuickSetupChecklistPage(
             onAction = onOpenBatteryExemption
         )
 
-        ChecklistItemCard(
-            icon = Icons.Outlined.Shield,
-            title = "Shizuku Auto-Kick (Optional)",
-            subtitle = when {
-                shizukuStatus.isReady -> "Connected — Auto-Kick & Fast-Claim unlocked."
-                shizukuStatus.isRunning -> "Shizuku detected! Tap Grant to authorize LATCH."
-                else -> "Optional — skip to use built-in Alert-Only mode."
-            },
-            done = shizukuStatus.isReady,
-            actionLabel = when {
-                shizukuStatus.isReady -> "Bound"
-                shizukuStatus.isRunning -> "Grant"
-                else -> "Check"
-            },
-            onAction = onRequestShizuku
-        )
-
         LatchCard(cornerRadius = 18.dp, contentPadding = PaddingValues(14.dp)) {
-            Text(
-                text = "PRO TIP · ADD THE QUICK SETTINGS TILE",
-                style = LatchTypography.monoBadge,
-                color = colors.inkPrimary
-            )
+            Text(text = "PRO TIP · ADD DOT WIDGETS & QUICK TILES", style = LatchTypography.monoBadge, color = colors.inkPrimary)
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Swipe down twice from your status bar → tap Edit tiles → drag \"LATCH Bus Mode\" into your top row for 1-tap bus arming.",
+                text = "Open Setup anytime to pin frosted DOT home widgets (2×2 Pod, 4×2 Fleet Deck, 3×1 Capsule) or add LATCH Bus, Guard, and Mono tiles to your top bar.",
                 style = LatchTypography.body,
                 color = colors.inkSecondary
             )
@@ -653,36 +391,18 @@ private fun QuickSetupChecklistPage(
 }
 
 @Composable
-private fun VisualFeatureRow(
-    icon: ImageVector,
-    accentRed: Boolean,
-    title: String,
-    desc: String
-) {
+private fun VisualFeatureRow(icon: ImageVector, accentRed: Boolean, title: String, desc: String) {
     val colors = LocalLatchColors.current
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.Top
-    ) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
         Box(
             modifier = Modifier
                 .size(38.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(if (accentRed) colors.signalRed.copy(alpha = 0.14f) else colors.glassRecessed)
-                .border(
-                    1.dp,
-                    if (accentRed) colors.signalRed.copy(alpha = 0.55f) else colors.borderHairline,
-                    RoundedCornerShape(12.dp)
-                ),
+                .border(1.dp, if (accentRed) colors.signalRed.copy(alpha = 0.55f) else colors.borderHairline, RoundedCornerShape(12.dp)),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (accentRed) colors.signalRed else colors.inkPrimary,
-                modifier = Modifier.size(19.dp)
-            )
+            Icon(imageVector = icon, contentDescription = null, tint = if (accentRed) colors.signalRed else colors.inkPrimary, modifier = Modifier.size(19.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(text = title, style = LatchTypography.itemTitle, color = colors.inkPrimary)
@@ -693,82 +413,34 @@ private fun VisualFeatureRow(
 }
 
 @Composable
-private fun StepGuideCard(
-    step: String,
-    icon: ImageVector,
-    title: String,
-    desc: String
-) {
+private fun StepGuideCard(step: String, icon: ImageVector, title: String, desc: String) {
     val colors = LocalLatchColors.current
     LatchCard(cornerRadius = 20.dp, contentPadding = PaddingValues(14.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(13.dp))
-                    .background(colors.glassRecessed)
-                    .border(1.dp, colors.borderHairline, RoundedCornerShape(13.dp)),
+                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(colors.glassRecessed).border(1.dp, colors.borderHairline, RoundedCornerShape(13.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = colors.inkPrimary,
-                    modifier = Modifier.size(18.dp)
-                )
+                Icon(imageVector = icon, contentDescription = null, tint = colors.inkPrimary, modifier = Modifier.size(18.dp))
             }
             Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = step,
-                        style = LatchTypography.monoBadge,
-                        color = colors.signalRed
-                    )
-                    Text(
-                        text = title,
-                        style = LatchTypography.itemTitle,
-                        color = colors.inkPrimary
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(text = step, style = LatchTypography.monoBadge, color = colors.signalRed)
+                    Text(text = title, style = LatchTypography.itemTitle, color = colors.inkPrimary)
                 }
                 Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = desc,
-                    style = LatchTypography.body,
-                    color = colors.inkSecondary
-                )
+                Text(text = desc, style = LatchTypography.body, color = colors.inkSecondary)
             }
         }
     }
 }
 
 @Composable
-private fun ChecklistItemCard(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    done: Boolean,
-    actionLabel: String,
-    onAction: () -> Unit
-) {
+private fun ChecklistItemCard(icon: ImageVector, title: String, subtitle: String, done: Boolean, actionLabel: String, onAction: () -> Unit) {
     val colors = LocalLatchColors.current
     LatchCard(cornerRadius = 20.dp, contentPadding = PaddingValues(14.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
                         .size(38.dp)
@@ -777,12 +449,7 @@ private fun ChecklistItemCard(
                         .border(1.dp, if (done) colors.invBg else colors.borderHairline, RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = if (done) Icons.Outlined.CheckCircle else icon,
-                        contentDescription = null,
-                        tint = if (done) colors.invInk else colors.inkPrimary,
-                        modifier = Modifier.size(19.dp)
-                    )
+                    Icon(imageVector = if (done) Icons.Outlined.CheckCircle else icon, contentDescription = null, tint = if (done) colors.invInk else colors.inkPrimary, modifier = Modifier.size(19.dp))
                 }
                 Column {
                     Text(text = title, style = LatchTypography.itemTitle, color = colors.inkPrimary)
@@ -791,11 +458,7 @@ private fun ChecklistItemCard(
                 }
             }
             Spacer(modifier = Modifier.width(10.dp))
-            LatchSmallPillButton(
-                text = actionLabel,
-                solid = !done,
-                onClick = onAction
-            )
+            LatchSmallPillButton(text = actionLabel, solid = !done, onClick = onAction)
         }
     }
 }

@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -31,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.Icon
@@ -73,6 +73,7 @@ fun DevicesScreen(
     onToggleTrust: (String, Boolean) -> Unit,
     onConnectDevice: (String) -> Unit,
     onDisconnectDevice: (String) -> Unit,
+    onEditDevice: (BtDeviceItem) -> Unit,
     onAddManualDevice: (String, String) -> Unit,
     onRefresh: () -> Unit,
     onOpenBtSettings: () -> Unit,
@@ -96,7 +97,7 @@ fun DevicesScreen(
     ) {
         item(key = "filter_bar") {
             LatchSegmentedControl(
-                options = listOf("All Paired", "Trusted Only"),
+                options = listOf("All Paired", "Trusted"),
                 selectedIndex = filterIndex,
                 onSelect = { filterIndex = it }
             )
@@ -109,7 +110,7 @@ fun DevicesScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "STAR = TARGET · TAP CONNECT",
+                    text = "STAR UP TO 3 · TAP PENCIL TO RENAME",
                     style = LatchTypography.monoBadge,
                     color = colors.inkSecondary
                 )
@@ -159,7 +160,7 @@ fun DevicesScreen(
                     MonoTextField(
                         value = nameInput,
                         onValueChange = { nameInput = it },
-                        placeholder = "Device name (e.g. Realme Buds T300)"
+                        placeholder = "Device name (e.g. Daily Bus Buds)"
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     MonoTextField(
@@ -232,10 +233,7 @@ fun DevicesScreen(
                         color = colors.inkSecondary
                     )
                     Spacer(modifier = Modifier.height(10.dp))
-                    LatchSmallPillButton(
-                        text = "Open BT Settings",
-                        onClick = onOpenBtSettings
-                    )
+                    LatchSmallPillButton(text = "Open BT Settings", onClick = onOpenBtSettings)
                 }
             }
         } else {
@@ -247,6 +245,7 @@ fun DevicesScreen(
                     onToggleTrust = { onToggleTrust(dev.macAddress, it) },
                     onConnect = { onConnectDevice(dev.macAddress) },
                     onDisconnect = { onDisconnectDevice(dev.macAddress) },
+                    onEdit = { onEditDevice(dev) },
                     modifier = Modifier.animateItem()
                 )
             }
@@ -262,26 +261,28 @@ private fun DeviceRowCard(
     onToggleTrust: (Boolean) -> Unit,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
+    onEdit: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalLatchColors.current
+    val isStarred = device.priorityRank != null
     val starScale by animateFloatAsState(
-        targetValue = if (device.isPrimary) 1.08f else 1f,
+        targetValue = if (isStarred) 1.08f else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
         label = "starScale"
     )
     val starBg by animateColorAsState(
-        targetValue = if (device.isPrimary) colors.invBg else colors.glassRecessed,
+        targetValue = if (isStarred) colors.invBg else colors.glassRecessed,
         label = "starBg"
     )
     val starTint by animateColorAsState(
-        targetValue = if (device.isPrimary) colors.invInk else colors.inkMuted,
+        targetValue = if (isStarred) colors.invInk else colors.inkMuted,
         label = "starTint"
     )
 
     LatchCard(
         modifier = modifier,
-        cornerRadius = 20.dp,
+        cornerRadius = 22.dp,
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 13.dp)
     ) {
         Row(
@@ -292,15 +293,15 @@ private fun DeviceRowCard(
             // Transparent Nano Banana Hardware Thumbnail
             Box(
                 modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .size(50.dp)
+                    .clip(RoundedCornerShape(15.dp))
                     .background(colors.glassRecessed)
                     .border(
                         1.dp,
-                        if (device.isConnected) colors.inkPrimary.copy(alpha = 0.4f) else colors.borderHairline,
-                        RoundedCornerShape(14.dp)
+                        if (device.isConnected) colors.inkPrimary.copy(alpha = 0.45f) else colors.borderHairline,
+                        RoundedCornerShape(15.dp)
                     )
-                    .padding(4.dp),
+                    .padding(5.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Image(
@@ -325,8 +326,24 @@ private fun DeviceRowCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    if (device.isPrimary) {
-                        LatchTag(text = "TARGET")
+                    // Rename / Customize pencil button
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(colors.glassRecessed)
+                            .springClickable(pressedScale = 0.85f, onClick = onEdit),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Edit,
+                            contentDescription = "Rename or customize device",
+                            tint = colors.inkSecondary,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+                    if (device.priorityRank != null) {
+                        LatchTag(text = if (device.priorityRank == 1) "TARGET #1" else "FLEET #${device.priorityRank}")
                     }
                 }
                 Spacer(modifier = Modifier.height(3.dp))
@@ -342,19 +359,14 @@ private fun DeviceRowCard(
                     overflow = TextOverflow.Ellipsis
                 )
 
-                // Live Battery + Codec Row when connected
                 if (device.batteryLevel != null || !device.codecLabel.isNullOrBlank()) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        device.batteryLevel?.let { pct ->
-                            LatchBatteryPill(batteryPct = pct)
-                        }
-                        device.codecLabel?.let { codec ->
-                            LatchTag(text = codec)
-                        }
+                        device.batteryLevel?.let { pct -> LatchBatteryPill(batteryPct = pct) }
+                        device.codecLabel?.let { codec -> LatchTag(text = codec) }
                     }
                 }
             }
@@ -362,7 +374,6 @@ private fun DeviceRowCard(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Bottom Quick Action Row: 1-Tap Connect/Drop + Primary Star + Trust Switch
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -402,15 +413,15 @@ private fun DeviceRowCard(
                         .background(starBg)
                         .border(
                             1.dp,
-                            if (device.isPrimary) colors.invBg else colors.borderHairline,
+                            if (isStarred) colors.invBg else colors.borderHairline,
                             CircleShape
                         )
                         .springClickable(pressedScale = 0.86f, onClick = onStar),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = if (device.isPrimary) Icons.Filled.Star else Icons.Outlined.StarOutline,
-                        contentDescription = "Set as primary Bus Mode target",
+                        imageVector = if (isStarred) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                        contentDescription = "Add to Priority Bus Mode Fleet",
                         tint = starTint,
                         modifier = Modifier.size(16.dp)
                     )
@@ -442,11 +453,7 @@ private fun MonoTextField(
             .padding(horizontal = 12.dp, vertical = 11.dp)
     ) {
         if (value.isEmpty()) {
-            Text(
-                text = placeholder,
-                style = LatchTypography.body,
-                color = colors.inkMuted
-            )
+            Text(text = placeholder, style = LatchTypography.body, color = colors.inkMuted)
         }
         BasicTextField(
             value = value,
