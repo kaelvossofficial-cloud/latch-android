@@ -1,20 +1,20 @@
 package com.latch.btguard.service
 
+import android.bluetooth.BluetoothManager
 import android.content.ComponentName
 import android.content.Context
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.latch.btguard.data.WhitelistStore
-import com.latch.btguard.engine.ShizukuBridge
-import com.latch.btguard.widget.LatchWidgetUpdater
+import com.latch.btguard.util.TileSyncManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * Second Quick Settings Tile for the phone's top nav bar:
- * 1-tap toggle for the Bluetooth Whitelist Firewall directly from Quick Settings.
+ * Quick Settings Tile: LATCH Guard
+ * Auto-turns OFF immediately whenever Firewall is disabled in-app, via widget/notification, or Bluetooth turns OFF.
  */
 class GuardFirewallTileService : TileService() {
 
@@ -22,7 +22,7 @@ class GuardFirewallTileService : TileService() {
         super.onStartListening()
         CoroutineScope(Dispatchers.Default).launch {
             val settings = WhitelistStore(applicationContext).snapshot()
-            syncTile(settings.guardEnabled, settings.preferShizuku && ShizukuBridge.refreshStatus().isReady)
+            syncTile(settings.guardEnabled)
         }
     }
 
@@ -33,21 +33,26 @@ class GuardFirewallTileService : TileService() {
             val current = store.snapshot()
             val nextEnabled = !current.guardEnabled
             store.setGuardEnabled(nextEnabled)
-            GuardStandbyService.sync(applicationContext, nextEnabled && current.statusBarControlsEnabled)
-            LatchWidgetUpdater.updateAll(applicationContext)
-            syncTile(nextEnabled, current.preferShizuku && ShizukuBridge.refreshStatus().isReady)
+            GuardStandbyService.sync(applicationContext, current.statusBarControlsEnabled)
+            syncTile(nextEnabled)
+            TileSyncManager.syncAll(applicationContext)
         }
     }
 
-    private fun syncTile(guardEnabled: Boolean, autoKick: Boolean) {
+    private fun syncTile(guardEnabled: Boolean) {
         val tile = qsTile ?: return
+        val btEnabled = runCatching {
+            (getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter?.isEnabled == true
+        }.getOrDefault(false)
+
         tile.label = "LATCH Guard"
-        tile.state = if (guardEnabled) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        val isActive = guardEnabled && btEnabled
+        tile.state = if (isActive) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.subtitle = when {
-                !guardEnabled -> "Paused"
-                autoKick -> "Auto-Kick"
-                else -> "Alert-Only"
+                !btEnabled -> "BT Off"
+                guardEnabled -> "Firewall On"
+                else -> "Paused"
             }
         }
         tile.updateTile()

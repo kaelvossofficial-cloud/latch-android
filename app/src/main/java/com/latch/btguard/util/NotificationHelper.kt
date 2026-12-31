@@ -21,6 +21,7 @@ object NotificationHelper {
     const val NOTIF_ID_BUS_MODE = 1001
     const val NOTIF_ID_STANDBY = 1002
     const val NOTIF_ID_STATUS = 1003
+    const val NOTIF_ID_LOW_BAT = 1004
     const val NOTIF_ID_INTRUDER_BASE = 2000
 
     fun createChannels(context: Context) {
@@ -31,7 +32,7 @@ object NotificationHelper {
             "Bus Mode Fast-Claim",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Live countdown while LATCH hunts for your primary earbuds"
+            description = "Live countdown while LATCH hunts for your priority earbuds"
             setShowBadge(false)
         }
 
@@ -40,7 +41,7 @@ object NotificationHelper {
             "Top Bar Quick Controls",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Persistent LATCH status bar icon & 1-tap Bus Mode / Guard buttons in the top shade"
+            description = "Persistent LATCH status bar icon & 1-tap Bus Mode / Guard buttons"
             setShowBadge(false)
             setSound(null, null)
             enableVibration(false)
@@ -48,10 +49,10 @@ object NotificationHelper {
 
         val alertChannel = NotificationChannel(
             CHANNEL_ALERTS,
-            "Intruder & Latch Alerts",
+            "Intruder & Battery Alerts",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Heads-up alerts when unknown Bluetooth devices connect or are kicked"
+            description = "Heads-up alerts for unknown Bluetooth connections and low earbud battery"
             enableVibration(true)
             vibrationPattern = longArrayOf(0, 40, 50, 65)
         }
@@ -104,19 +105,10 @@ object NotificationHelper {
     fun buildStandbyNotification(
         context: Context,
         trustedCount: Int,
-        autoKickActive: Boolean,
         guardEnabled: Boolean = true,
         busTimeoutSec: Int = 45,
         busArmed: Boolean = false
     ): Notification {
-        val modeLabel = if (!guardEnabled) {
-            "PAUSED"
-        } else if (autoKickActive) {
-            "AUTO-KICK"
-        } else {
-            "ALERT-ONLY"
-        }
-
         val toggleBusIntent = Intent(context, NotificationActionReceiver::class.java).apply {
             action = NotificationActionReceiver.ACTION_TOGGLE_BUS_MODE
         }
@@ -142,8 +134,8 @@ object NotificationHelper {
 
         return NotificationCompat.Builder(context, CHANNEL_STANDBY)
             .setSmallIcon(R.drawable.ic_notif_latch)
-            .setContentTitle(if (guardEnabled) "LATCH. Active · $modeLabel" else "LATCH. Guard Paused")
-            .setContentText("Whitelist · $trustedCount trusted · Tap below to arm Bus Mode")
+            .setContentTitle(if (guardEnabled) "LATCH. Guard Active" else "LATCH. Guard Paused")
+            .setContentText("Whitelist · $trustedCount trusted · Tap below for Bus Mode")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
@@ -170,29 +162,32 @@ object NotificationHelper {
         manager.notify(NOTIF_ID_STATUS, notif)
     }
 
+    fun showLowBatteryAlert(context: Context, deviceName: String, batteryPct: Int) {
+        if (!PermissionHelper.hasNotifications(context)) return
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val notif = NotificationCompat.Builder(context, CHANNEL_ALERTS)
+            .setSmallIcon(R.drawable.ic_notif_latch)
+            .setContentTitle("Low Battery · $deviceName ($batteryPct%)")
+            .setContentText("Charge soon or switch to Single-Bud Mono mode to stretch playback.")
+            .setColor(0xFFD71921.toInt())
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(openAppPendingIntent(context))
+            .build()
+        manager.notify(NOTIF_ID_LOW_BAT, notif)
+    }
+
     fun showIntruderHeadsUp(
         context: Context,
         deviceName: String,
-        macAddress: String,
-        wasAutoKicked: Boolean,
-        elapsedMs: Long?
+        macAddress: String
     ) {
         if (!PermissionHelper.hasNotifications(context)) return
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val notifId = NOTIF_ID_INTRUDER_BASE + (macAddress.hashCode() and 0x3FF)
 
-        val title = if (wasAutoKicked) {
-            "Kicked $deviceName"
-        } else {
-            "Unknown Device: $deviceName"
-        }
-
-        val detail = if (wasAutoKicked) {
-            val ms = elapsedMs ?: 140L
-            "$macAddress disconnected in ${ms}ms via Shizuku."
-        } else {
-            "$macAddress connected without whitelist approval. Tap BT Settings to disconnect."
-        }
+        val title = "Unknown Device: $deviceName"
+        val detail = "$macAddress connected without whitelist approval. Tap BT Settings to disconnect."
 
         val approveOnceIntent = Intent(context, NotificationActionReceiver::class.java).apply {
             action = NotificationActionReceiver.ACTION_APPROVE_ONCE
@@ -220,6 +215,16 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val btSettingsIntent = Intent(Settings.ACTION_BLUETOOTH_SETTINGS).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+        val btSettingsPending = PendingIntent.getActivity(
+            context,
+            notifId * 3 + 3,
+            btSettingsIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
         val builder = NotificationCompat.Builder(context, CHANNEL_ALERTS)
             .setSmallIcon(R.drawable.ic_notif_latch)
             .setContentTitle(title)
@@ -232,19 +237,7 @@ object NotificationHelper {
             .setContentIntent(openAppPendingIntent(context))
             .addAction(0, "Approve Once", approveOncePending)
             .addAction(0, "Trust Forever", trustForeverPending)
-
-        if (!wasAutoKicked) {
-            val btSettingsIntent = Intent(Settings.ACTION_BLUETOOTH_SETTINGS).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK
-            }
-            val btSettingsPending = PendingIntent.getActivity(
-                context,
-                notifId * 3 + 3,
-                btSettingsIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            builder.addAction(0, "BT Settings", btSettingsPending)
-        }
+            .addAction(0, "BT Settings", btSettingsPending)
 
         manager.notify(notifId, builder.build())
     }

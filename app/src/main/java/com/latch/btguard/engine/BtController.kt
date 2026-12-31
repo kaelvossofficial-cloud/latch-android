@@ -7,170 +7,30 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothHeadset
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
-import android.content.ComponentName
+import android.bluetooth.BluetoothStatusCodes
 import android.content.Context
-import android.content.ServiceConnection
-import android.content.pm.PackageManager
-import android.os.IBinder
-import com.latch.btguard.BuildConfig
-import com.latch.btguard.ILatchBtPrivilegedService
-import com.latch.btguard.service.LatchShizukuUserService
+import android.os.Build
 import com.latch.btguard.util.PermissionHelper
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import rikka.shizuku.Shizuku
 import java.util.UUID
 
 interface BtController {
-    val isPrivileged: Boolean
     suspend fun isAudioConnected(device: BluetoothDevice): Boolean
     suspend fun tryConnectAudio(device: BluetoothDevice): Boolean
     suspend fun disconnectDevice(device: BluetoothDevice): Boolean
     suspend fun disableBluetooth(): Boolean
-}
-
-data class ShizukuStatus(
-    val isRunning: Boolean = false,
-    val isPermissionGranted: Boolean = false,
-    val isServiceBound: Boolean = false
-) {
-    val isReady: Boolean get() = isRunning && isPermissionGranted
+    fun setDeviceAlias(device: BluetoothDevice, alias: String?): Boolean
+    fun isAuracastSupported(): Boolean
 }
 
 /**
- * Manages Shizuku binder availability, permission callbacks, and UserService lifecycle.
- */
-object ShizukuBridge {
-
-    private const val SHIZUKU_PERMISSION_REQ_CODE = 4207
-
-    private val _status = MutableStateFlow(ShizukuStatus())
-    val status: StateFlow<ShizukuStatus> = _status.asStateFlow()
-
-    @Volatile
-    var privilegedService: ILatchBtPrivilegedService? = null
-        private set
-
-    private var listenersRegistered = false
-
-    private val userServiceArgs by lazy {
-        Shizuku.UserServiceArgs(
-            ComponentName(BuildConfig.APPLICATION_ID, LatchShizukuUserService::class.java.name)
-        )
-            .daemon(false)
-            .processNameSuffix("latch_bt_priv")
-            .debuggable(BuildConfig.DEBUG)
-            .version(BuildConfig.VERSION_CODE)
-    }
-
-    private val serviceConnection = object : ServiceConnection {
-        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-            privilegedService = ILatchBtPrivilegedService.Stub.asInterface(service)
-            refreshStatus()
-        }
-
-        override fun onServiceDisconnected(name: ComponentName?) {
-            privilegedService = null
-            refreshStatus()
-        }
-    }
-
-    private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
-        refreshStatus()
-        if (_status.value.isReady && privilegedService == null) {
-            bindService()
-        }
-    }
-
-    private val binderDeadListener = Shizuku.OnBinderDeadListener {
-        privilegedService = null
-        _status.value = ShizukuStatus(isRunning = false, isPermissionGranted = false, isServiceBound = false)
-    }
-
-    private val permissionResultListener = Shizuku.OnRequestPermissionResultListener { reqCode, grantResult ->
-        if (reqCode == SHIZUKU_PERMISSION_REQ_CODE) {
-            refreshStatus()
-            if (grantResult == PackageManager.PERMISSION_GRANTED) {
-                bindService()
-            }
-        }
-    }
-
-    fun init() {
-        if (listenersRegistered) {
-            refreshStatus()
-            return
-        }
-        listenersRegistered = true
-        runCatching {
-            Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
-            Shizuku.addBinderDeadListener(binderDeadListener)
-            Shizuku.addRequestPermissionResultListener(permissionResultListener)
-        }
-        refreshStatus()
-    }
-
-    fun refreshStatus(): ShizukuStatus {
-        val running = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
-        val granted = if (running) {
-            runCatching {
-                !Shizuku.isPreV11() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
-            }.getOrDefault(false)
-        } else {
-            false
-        }
-        val state = ShizukuStatus(
-            isRunning = running,
-            isPermissionGranted = granted,
-            isServiceBound = privilegedService != null && running && granted
-        )
-        _status.value = state
-        if (state.isReady && privilegedService == null) {
-            bindService()
-        }
-        return state
-    }
-
-    fun requestPermission(): Boolean {
-        val running = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
-        if (!running) {
-            refreshStatus()
-            return false
-        }
-        val granted = runCatching {
-            Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
-        }.getOrDefault(false)
-        if (granted) {
-            bindService()
-            refreshStatus()
-            return true
-        }
-        runCatching { Shizuku.requestPermission(SHIZUKU_PERMISSION_REQ_CODE) }
-        return false
-    }
-
-    fun bindService() {
-        val running = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
-        if (!running) return
-        val granted = runCatching {
-            Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
-        }.getOrDefault(false)
-        if (!granted) return
-        runCatching { Shizuku.bindUserService(userServiceArgs, serviceConnection) }
-    }
-}
-
-/**
- * Standard Android Bluetooth controller using public BluetoothProfile proxies,
- * battery telemetry reflection, A2DP codec inspection, and RFCOMM wake-up nudge.
+ * 100% Native Android Bluetooth controller (zero-root, zero-Shizuku).
+ * Uses standard BluetoothA2dp / BluetoothHeadset proxies, battery & codec telemetry,
+ * RFCOMM fast-claim nudge, and Android 11+ BluetoothDevice.setAlias().
  */
 class StandardBtController(private val context: Context) : BtController {
-
-    override val isPrivileged: Boolean = false
 
     private val bluetoothAdapter: BluetoothAdapter?
         get() = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
@@ -207,10 +67,6 @@ class StandardBtController(private val context: Context) : BtController {
         runCatching { adapter.getProfileProxy(context.applicationContext, serviceListener, BluetoothProfile.HEADSET) }
     }
 
-    /**
-     * Reads the Bluetooth device's reported battery level (0..100) via Android's hidden
-     * BluetoothDevice.getBatteryLevel() API, returning null when unavailable (-1).
-     */
     @SuppressLint("MissingPermission")
     fun getBatteryLevel(device: BluetoothDevice): Int? {
         if (!PermissionHelper.hasBluetoothConnect(context)) return null
@@ -221,9 +77,6 @@ class StandardBtController(private val context: Context) : BtController {
         }.getOrNull()
     }
 
-    /**
-     * Reads the active A2DP audio codec (LDAC, aptX HD, aptX, AAC, SBC) for a connected device.
-     */
     @SuppressLint("MissingPermission")
     fun getActiveCodecLabel(device: BluetoothDevice): String? {
         if (!PermissionHelper.hasBluetoothConnect(context)) return null
@@ -291,9 +144,7 @@ class StandardBtController(private val context: Context) : BtController {
         withTimeoutOrNull(600L) {
             runCatching {
                 val socket = device.createInsecureRfcommSocketToServiceRecord(A2DP_SINK_UUID)
-                socket.use { s ->
-                    s.connect()
-                }
+                socket.use { s -> s.connect() }
                 true
             }.getOrDefault(false)
         } ?: false
@@ -327,62 +178,25 @@ class StandardBtController(private val context: Context) : BtController {
         return runCatching { adapter.disable() }.getOrDefault(false)
     }
 
+    @SuppressLint("MissingPermission")
+    override fun setDeviceAlias(device: BluetoothDevice, alias: String?): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+        if (!PermissionHelper.hasBluetoothConnect(context)) return false
+        return runCatching {
+            device.setAlias(alias) == BluetoothStatusCodes.SUCCESS
+        }.getOrDefault(false)
+    }
+
+    override fun isAuracastSupported(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+        val adapter = bluetoothAdapter ?: return false
+        return runCatching {
+            adapter.isLeAudioBroadcastSourceSupported == BluetoothStatusCodes.FEATURE_SUPPORTED
+        }.getOrDefault(false)
+    }
+
     companion object {
         private val A2DP_SINK_UUID: UUID = UUID.fromString("0000110B-0000-1000-8000-00805F9B34FB")
-    }
-}
-
-/**
- * Privileged Bluetooth controller executing A2DP/HFP connect & disconnect through Shizuku shell UID.
- * Falls back gracefully to StandardBtController if Shizuku binder disconnects mid-flight.
- */
-class ShizukuBtController(
-    private val fallback: StandardBtController
-) : BtController {
-
-    override val isPrivileged: Boolean
-        get() = ShizukuBridge.status.value.isReady
-
-    override suspend fun isAudioConnected(device: BluetoothDevice): Boolean = withContext(Dispatchers.IO) {
-        val svc = ShizukuBridge.privilegedService
-        if (svc != null) {
-            val res = runCatching { svc.isAudioConnected(device.address) }.getOrNull()
-            if (res == true) return@withContext true
-        }
-        fallback.isAudioConnected(device)
-    }
-
-    override suspend fun tryConnectAudio(device: BluetoothDevice): Boolean = withContext(Dispatchers.IO) {
-        if (ShizukuBridge.privilegedService == null && ShizukuBridge.status.value.isReady) {
-            ShizukuBridge.bindService()
-        }
-        val svc = ShizukuBridge.privilegedService
-        if (svc != null) {
-            val ok = runCatching { svc.connectAudio(device.address) }.getOrDefault(false)
-            if (ok) return@withContext true
-        }
-        fallback.tryConnectAudio(device)
-    }
-
-    override suspend fun disconnectDevice(device: BluetoothDevice): Boolean = withContext(Dispatchers.IO) {
-        if (ShizukuBridge.privilegedService == null && ShizukuBridge.status.value.isReady) {
-            ShizukuBridge.bindService()
-        }
-        val svc = ShizukuBridge.privilegedService
-        if (svc != null) {
-            val ok = runCatching { svc.disconnectDevice(device.address) }.getOrDefault(false)
-            if (ok) return@withContext true
-        }
-        fallback.disconnectDevice(device)
-    }
-
-    override suspend fun disableBluetooth(): Boolean = withContext(Dispatchers.IO) {
-        val svc = ShizukuBridge.privilegedService
-        if (svc != null) {
-            val ok = runCatching { svc.disableBluetooth() }.getOrDefault(false)
-            if (ok) return@withContext true
-        }
-        fallback.disableBluetooth()
     }
 }
 
@@ -398,14 +212,9 @@ object BtControllerFactory {
         }
     }
 
-    fun resolve(context: Context, preferShizuku: Boolean): BtController {
+    fun resolve(context: Context): BtController {
         val standard = getStandard(context)
         standard.warmUpProfiles()
-        val shizukuReady = ShizukuBridge.refreshStatus().isReady
-        return if (preferShizuku && shizukuReady) {
-            ShizukuBtController(standard)
-        } else {
-            standard
-        }
+        return standard
     }
 }

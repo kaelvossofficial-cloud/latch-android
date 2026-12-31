@@ -9,33 +9,26 @@ import android.os.Build
 import com.latch.btguard.R
 import com.latch.btguard.service.BusModeTileService
 import com.latch.btguard.service.GuardFirewallTileService
+import com.latch.btguard.service.SingleBudTileService
 import com.latch.btguard.widget.LatchCompactWidgetProvider
 import com.latch.btguard.widget.LatchControlWidgetProvider
+import com.latch.btguard.widget.LatchPodWidgetProvider
 
 /**
- * Helpers for 1-tap adding LATCH Quick Settings tiles to the phone's top bar (Android 13+)
- * and 1-tap pinning Nothing-style LATCH widgets to the home screen.
+ * Helpers for 1-tap adding LATCH Quick Settings tiles (Android 13+) and pinning DOT-style widgets.
  */
 object TopBarAndWidgetShortcuts {
 
     fun requestAddBusModeTile(context: Context, onResult: (String) -> Unit) {
-        requestAddTile(
-            context = context,
-            serviceClass = BusModeTileService::class.java,
-            label = "LATCH Bus Mode",
-            iconRes = R.drawable.ic_qs_latch,
-            onResult = onResult
-        )
+        requestAddTile(context, BusModeTileService::class.java, "LATCH Bus", R.drawable.ic_qs_latch, onResult)
     }
 
     fun requestAddGuardTile(context: Context, onResult: (String) -> Unit) {
-        requestAddTile(
-            context = context,
-            serviceClass = GuardFirewallTileService::class.java,
-            label = "LATCH Guard",
-            iconRes = R.drawable.ic_qs_shield,
-            onResult = onResult
-        )
+        requestAddTile(context, GuardFirewallTileService::class.java, "LATCH Guard", R.drawable.ic_qs_shield, onResult)
+    }
+
+    fun requestAddMonoTile(context: Context, onResult: (String) -> Unit) {
+        requestAddTile(context, SingleBudTileService::class.java, "LATCH Mono", R.drawable.ic_qs_mono, onResult)
     }
 
     private fun requestAddTile(
@@ -69,13 +62,11 @@ object TopBarAndWidgetShortcuts {
         onResult("Swipe down twice → tap Edit tiles → drag \"$label\" into your top Quick Settings bar.")
     }
 
-    fun requestPinCompactWidget(context: Context): Boolean {
-        return requestPinWidget(context, LatchCompactWidgetProvider::class.java)
-    }
+    fun requestPinPodWidget(context: Context): Boolean = requestPinWidget(context, LatchPodWidgetProvider::class.java)
 
-    fun requestPinControlWidget(context: Context): Boolean {
-        return requestPinWidget(context, LatchControlWidgetProvider::class.java)
-    }
+    fun requestPinCompactWidget(context: Context): Boolean = requestPinWidget(context, LatchCompactWidgetProvider::class.java)
+
+    fun requestPinControlWidget(context: Context): Boolean = requestPinWidget(context, LatchControlWidgetProvider::class.java)
 
     private fun requestPinWidget(context: Context, providerClass: Class<*>): Boolean {
         val manager = AppWidgetManager.getInstance(context)

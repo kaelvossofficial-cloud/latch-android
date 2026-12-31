@@ -6,17 +6,17 @@ import android.content.Intent
 import com.latch.btguard.data.WhitelistStore
 import com.latch.btguard.service.BusModeService
 import com.latch.btguard.service.BusModeStateHolder
-import com.latch.btguard.service.GuardFirewallTileService
 import com.latch.btguard.service.GuardStandbyService
 import com.latch.btguard.util.NotificationHelper
-import com.latch.btguard.widget.LatchWidgetUpdater
+import com.latch.btguard.util.SingleBudController
+import com.latch.btguard.util.TileSyncManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * Handles one-tap Approve Once, Trust Forever, Cancel/Toggle Bus Mode, and Toggle Guard
- * actions from both Top Shade notifications and Home Screen Widgets.
+ * Handles one-tap actions from Top Shade notifications and DOT-style Home Screen Widgets,
+ * keeping all Quick Settings tiles and widgets synced automatically.
  */
 class NotificationActionReceiver : BroadcastReceiver() {
 
@@ -27,7 +27,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
         when (action) {
             ACTION_CANCEL_BUS_MODE -> {
                 BusModeService.stop(appContext)
-                LatchWidgetUpdater.updateAll(appContext)
+                TileSyncManager.syncAll(appContext)
                 return
             }
             ACTION_TOGGLE_BUS_MODE -> {
@@ -36,7 +36,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 } else {
                     BusModeService.start(appContext)
                 }
-                LatchWidgetUpdater.updateAll(appContext)
+                TileSyncManager.syncAll(appContext)
                 return
             }
             ACTION_TOGGLE_GUARD -> {
@@ -47,9 +47,24 @@ class NotificationActionReceiver : BroadcastReceiver() {
                         val st = store.snapshot()
                         val next = !st.guardEnabled
                         store.setGuardEnabled(next)
-                        GuardStandbyService.sync(appContext, next || st.statusBarControlsEnabled)
-                        GuardFirewallTileService.requestSync(appContext)
-                        LatchWidgetUpdater.updateAll(appContext)
+                        GuardStandbyService.sync(appContext, st.statusBarControlsEnabled)
+                        TileSyncManager.syncAll(appContext)
+                    } finally {
+                        pending.finish()
+                    }
+                }
+                return
+            }
+            ACTION_TOGGLE_SINGLE_BUD -> {
+                val pending = goAsync()
+                CoroutineScope(Dispatchers.Default).launch {
+                    try {
+                        val store = WhitelistStore(appContext)
+                        val st = store.snapshot()
+                        val next = !st.singleBudModeEnabled
+                        store.setSingleBudModeEnabled(next)
+                        SingleBudController.applySingleBudState(appContext, next, st.singleBudSafeVolumePct)
+                        TileSyncManager.syncAll(appContext)
                     } finally {
                         pending.finish()
                     }
@@ -82,7 +97,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                         BusModeStateHolder.dismissBanner()
                     }
                 }
-                LatchWidgetUpdater.updateAll(appContext)
+                TileSyncManager.syncAll(appContext)
                 if (notifId > 0) {
                     NotificationHelper.cancelNotification(appContext, notifId)
                 }
@@ -98,6 +113,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
         const val ACTION_CANCEL_BUS_MODE = "com.latch.btguard.action.CANCEL_BUS_MODE"
         const val ACTION_TOGGLE_BUS_MODE = "com.latch.btguard.action.TOGGLE_BUS_MODE"
         const val ACTION_TOGGLE_GUARD = "com.latch.btguard.action.TOGGLE_GUARD"
+        const val ACTION_TOGGLE_SINGLE_BUD = "com.latch.btguard.action.TOGGLE_SINGLE_BUD"
         const val EXTRA_MAC = "extra_mac"
         const val EXTRA_NAME = "extra_name"
         const val EXTRA_NOTIF_ID = "extra_notif_id"

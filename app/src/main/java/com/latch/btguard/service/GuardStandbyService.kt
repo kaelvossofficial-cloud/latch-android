@@ -15,10 +15,10 @@ import android.os.IBinder
 import androidx.core.content.ContextCompat
 import com.latch.btguard.data.WhitelistStore
 import com.latch.btguard.engine.BtControllerFactory
-import com.latch.btguard.engine.ShizukuBridge
 import com.latch.btguard.receiver.BtGuardReceiver
 import com.latch.btguard.util.NotificationHelper
 import com.latch.btguard.util.PermissionHelper
+import com.latch.btguard.util.TileSyncManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -30,8 +30,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Lightweight, event-driven ForegroundService holding a dynamic BtGuardReceiver so
- * Android 14/15 and aggressive OEM ROMs (Realme UI / ColorOS) never drop Bluetooth broadcasts.
- * Also handles optional Idle Auto-BT Off countdown when all devices disconnect.
+ * Android 14/15 and Realme UI / ColorOS never drop Bluetooth broadcasts.
+ * 100% Native Android — zero Shizuku dependency.
  */
 class GuardStandbyService : Service() {
 
@@ -43,7 +43,6 @@ class GuardStandbyService : Service() {
     override fun onCreate() {
         super.onCreate()
         NotificationHelper.createChannels(this)
-        ShizukuBridge.init()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -69,7 +68,7 @@ class GuardStandbyService : Service() {
             return START_NOT_STICKY
         }
 
-        val notif = NotificationHelper.buildStandbyNotification(this, 0, ShizukuBridge.status.value.isReady)
+        val notif = NotificationHelper.buildStandbyNotification(this, trustedCount = 0)
         val started = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(
@@ -113,22 +112,16 @@ class GuardStandbyService : Service() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         scope.launch {
             store.stateFlow.collectLatest { settings ->
-                if (!settings.statusBarControlsEnabled && !settings.guardEnabled) {
-                    stopSelf()
-                    return@collectLatest
-                }
                 if (!settings.statusBarControlsEnabled) {
                     stopSelf()
                     return@collectLatest
                 }
-                val autoKick = settings.preferShizuku && ShizukuBridge.status.value.isReady
                 val busArmed = BusModeStateHolder.busState.value.isArmed
                 nm.notify(
                     NotificationHelper.NOTIF_ID_STANDBY,
                     NotificationHelper.buildStandbyNotification(
                         context = applicationContext,
                         trustedCount = settings.trustedMacs.size,
-                        autoKickActive = autoKick,
                         guardEnabled = settings.guardEnabled,
                         busTimeoutSec = settings.busModeTimeoutSec,
                         busArmed = busArmed
@@ -146,7 +139,7 @@ class GuardStandbyService : Service() {
             val store = WhitelistStore(applicationContext)
             val settings = store.snapshot()
             if (settings.idleOffMin <= 0 || BusModeStateHolder.busState.value.isArmed) return@launch
-            val controller = BtControllerFactory.resolve(applicationContext, settings.preferShizuku)
+            val controller = BtControllerFactory.resolve(applicationContext)
             val disabled = controller.disableBluetooth()
             if (disabled) {
                 store.appendLog(
@@ -155,6 +148,7 @@ class GuardStandbyService : Service() {
                     macAddress = "LOCAL",
                     detail = "Idle auto-off after ${minutes}m"
                 )
+                TileSyncManager.syncAll(applicationContext)
             }
         }
     }
@@ -178,8 +172,8 @@ class GuardStandbyService : Service() {
         const val ACTION_CANCEL_IDLE_OFF = "com.latch.btguard.action.CANCEL_IDLE_OFF"
         const val EXTRA_IDLE_MINUTES = "extra_idle_minutes"
 
-        fun sync(context: Context, guardEnabled: Boolean) {
-            if (!guardEnabled || !PermissionHelper.hasBluetoothConnect(context)) {
+        fun sync(context: Context, enabled: Boolean) {
+            if (!enabled || !PermissionHelper.hasBluetoothConnect(context)) {
                 stop(context)
                 return
             }

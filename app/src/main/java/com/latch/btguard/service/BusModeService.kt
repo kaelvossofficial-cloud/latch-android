@@ -13,10 +13,11 @@ import android.os.IBinder
 import androidx.core.content.ContextCompat
 import com.latch.btguard.data.WhitelistStore
 import com.latch.btguard.engine.BtControllerFactory
+import com.latch.btguard.util.DeviceUtilities
 import com.latch.btguard.util.HapticsHelper
 import com.latch.btguard.util.NotificationHelper
 import com.latch.btguard.util.PermissionHelper
-import com.latch.btguard.widget.LatchWidgetUpdater
+import com.latch.btguard.util.TileSyncManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,8 +28,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Short-lived ForegroundService (connectedDevice type) that polls the starred earbud MAC
- * every 800ms until audio is claimed or the configured bus window (30s/45s/60s) times out.
+ * Short-lived ForegroundService (connectedDevice type) that polls your starred priority
+ * earbuds (up to 3 targets in Multi-Bud Fleet) every 800ms until audio is claimed or timeout hits.
+ * 100% Native Android — zero Shizuku dependency.
  */
 class BusModeService : Service() {
 
@@ -62,26 +64,32 @@ class BusModeService : Service() {
                     showActions = false
                 )
             )
+            TileSyncManager.syncAll(applicationContext)
             stopSelf()
             return START_NOT_STICKY
         }
 
         serviceScope.launch {
             val settings = store.snapshot()
-            val targetMac = intent?.getStringExtra(EXTRA_TARGET_MAC) ?: settings.primaryTargetMac
+            val explicitMac = intent?.getStringExtra(EXTRA_TARGET_MAC)
+            val targetMacs = buildList {
+                if (!explicitMac.isNullOrBlank()) add(explicitMac)
+                settings.allPriorityMacs.forEach { if (it !in this) add(it) }
+            }
             val timeoutSec = intent?.getIntExtra(EXTRA_TIMEOUT_SEC, settings.busModeTimeoutSec)
                 ?: settings.busModeTimeoutSec
 
-            if (targetMac.isNullOrBlank()) {
+            if (targetMacs.isEmpty()) {
                 BusModeStateHolder.showBanner(
                     IntruderBannerState(
-                        title = "No Primary Target Starred",
+                        title = "No Priority Target Starred",
                         description = "Open Devices and tap the star next to your earbuds first.",
                         deviceName = "LATCH",
                         macAddress = "",
                         showActions = false
                     )
                 )
+                TileSyncManager.syncAll(applicationContext)
                 stopSelf()
                 return@launch
             }
@@ -93,20 +101,21 @@ class BusModeService : Service() {
                         title = "Bluetooth Is Off",
                         description = "Turn on Bluetooth before arming Bus Mode.",
                         deviceName = "LATCH",
-                        macAddress = targetMac,
+                        macAddress = targetMacs.first(),
                         showActions = false
                     )
                 )
+                TileSyncManager.syncAll(applicationContext)
                 stopSelf()
                 return@launch
             }
 
-            val targetName = resolveDeviceName(adapter, targetMac, settings.manualDevices.firstOrNull {
-                it.macAddress.equals(targetMac, ignoreCase = true)
-            }?.name)
+            val primaryMac = targetMacs.first()
+            val primaryName = resolveDeviceName(adapter, primaryMac, settings)
 
-            val startedFg = startForegroundSafe(targetName, timeoutSec)
+            val startedFg = startForegroundSafe(primaryName, timeoutSec)
             if (!startedFg) {
+                TileSyncManager.syncAll(applicationContext)
                 stopSelf()
                 return@launch
             }
@@ -114,10 +123,9 @@ class BusModeService : Service() {
             haptics.tickClick(settings.hapticsEnabled)
             startClaimLoop(
                 adapter = adapter,
-                targetMac = targetMac,
-                targetName = targetName,
+                targetMacs = targetMacs,
+                primaryName = primaryName,
                 timeoutSec = timeoutSec,
-                preferShizuku = settings.preferShizuku,
                 hapticsEnabled = settings.hapticsEnabled
             )
         }
@@ -129,14 +137,12 @@ class BusModeService : Service() {
     private fun resolveDeviceName(
         adapter: BluetoothAdapter,
         mac: String,
-        aliasFallback: String?
+        settings: com.latch.btguard.data.LatchSettingsState
     ): String {
         val bonded = runCatching {
             adapter.bondedDevices?.firstOrNull { it.address.equals(mac, ignoreCase = true) }?.name
         }.getOrNull()
-        return bonded?.takeIf { it.isNotBlank() }
-            ?: aliasFallback?.takeIf { it.isNotBlank() }
-            ?: mac
+        return settings.resolveDisplayName(mac, bonded)
     }
 
     private fun startForegroundSafe(targetName: String, remainingSec: Int): Boolean {
@@ -158,10 +164,9 @@ class BusModeService : Service() {
     @SuppressLint("MissingPermission")
     private fun startClaimLoop(
         adapter: BluetoothAdapter,
-        targetMac: String,
-        targetName: String,
+        targetMacs: List<String>,
+        primaryName: String,
         timeoutSec: Int,
-        preferShizuku: Boolean,
         hapticsEnabled: Boolean
     ) {
         claimJob?.cancel()
@@ -169,23 +174,22 @@ class BusModeService : Service() {
 
         val startTime = System.currentTimeMillis()
         val deadline = startTime + timeoutSec * 1000L
-        val btController = BtControllerFactory.resolve(applicationContext, preferShizuku)
+        val btController = BtControllerFactory.resolve(applicationContext)
+        val std = BtControllerFactory.getStandard(applicationContext)
 
         BusModeStateHolder.updateBusState {
             it.copy(
                 isArmed = true,
                 remainingSec = timeoutSec,
                 totalSec = timeoutSec,
-                targetName = targetName,
-                targetMac = targetMac,
+                targetName = primaryName,
+                targetMac = targetMacs.first(),
                 targetConnected = false,
-                statusText = "HUNTING TARGET · 800MS POLL"
+                statusText = if (targetMacs.size > 1) "HUNTING ${targetMacs.size} TARGETS · 800MS" else "HUNTING TARGET · 800MS POLL"
             )
         }
-        BusModeTileService.requestSync(applicationContext)
-        LatchWidgetUpdater.updateAll(applicationContext)
+        TileSyncManager.syncAll(applicationContext)
 
-        // Smooth 1-second UI / notification / QS tile countdown ticker
         countdownJob = serviceScope.launch {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             while (isActive) {
@@ -195,72 +199,81 @@ class BusModeService : Service() {
                 }
                 nm.notify(
                     NotificationHelper.NOTIF_ID_BUS_MODE,
-                    NotificationHelper.buildBusModeNotification(applicationContext, targetName, leftSec)
+                    NotificationHelper.buildBusModeNotification(applicationContext, primaryName, leftSec)
                 )
                 BusModeTileService.requestSync(applicationContext)
                 if (leftSec % 3 == 0 || leftSec <= 5) {
-                    LatchWidgetUpdater.updateAll(applicationContext)
+                    TileSyncManager.syncAll(applicationContext)
                 }
                 if (leftSec <= 0) break
                 delay(1000L)
             }
         }
 
-        // Core Fast-Claim 800ms polling loop
         claimJob = serviceScope.launch {
-            val targetDevice = runCatching { adapter.getRemoteDevice(targetMac) }.getOrNull()
-            if (targetDevice == null) {
+            val targetDevices = targetMacs.mapNotNull { mac ->
+                runCatching { adapter.getRemoteDevice(mac) }.getOrNull()?.let { mac to it }
+            }
+            if (targetDevices.isEmpty()) {
                 cancelAndStop(timedOut = false)
                 return@launch
             }
 
             var attemptStartedAt = System.currentTimeMillis()
             while (isActive && System.currentTimeMillis() < deadline) {
-                if (btController.isAudioConnected(targetDevice)) {
-                    val latchMs = (System.currentTimeMillis() - attemptStartedAt).coerceIn(120L, 9999L)
-                    haptics.tickSuccess(hapticsEnabled)
-                    store.appendLog(
-                        type = "claimed",
-                        deviceName = targetName,
-                        macAddress = targetMac,
-                        detail = if (btController.isPrivileged) {
-                            "Latched in ${latchMs}ms (Shizuku Fast-Claim)"
-                        } else {
-                            "Latched in ${latchMs}ms"
-                        },
-                        incrementClaimed = true
-                    )
-                    BusModeStateHolder.updateBusState {
-                        it.copy(
-                            isArmed = false,
-                            remainingSec = timeoutSec,
-                            targetConnected = true,
-                            lastLatchMs = latchMs,
-                            statusText = "CLAIMED · AUDIO SECURE"
+                val settingsSnap = store.snapshot()
+                for ((mac, dev) in targetDevices) {
+                    if (btController.isAudioConnected(dev)) {
+                        val latchMs = (System.currentTimeMillis() - attemptStartedAt).coerceIn(120L, 9999L)
+                        val claimedName = resolveDeviceName(adapter, mac, settingsSnap)
+                        val battery = std.getBatteryLevel(dev)
+                        val codec = std.getActiveCodecLabel(dev)
+                        DeviceUtilities.markConnected(mac)
+                        haptics.tickSuccess(hapticsEnabled)
+                        store.appendLog(
+                            type = "claimed",
+                            deviceName = claimedName,
+                            macAddress = mac,
+                            detail = "Latched in ${latchMs}ms",
+                            incrementClaimed = true
                         )
+                        BusModeStateHolder.updateBusState {
+                            it.copy(
+                                isArmed = false,
+                                remainingSec = timeoutSec,
+                                targetName = claimedName,
+                                targetMac = mac,
+                                targetConnected = true,
+                                targetBatteryPct = battery ?: it.targetBatteryPct,
+                                targetCodec = codec ?: it.targetCodec,
+                                lastLatchMs = latchMs,
+                                statusText = "CLAIMED · AUDIO SECURE"
+                            )
+                        }
+                        BusModeStateHolder.showBanner(
+                            IntruderBannerState(
+                                title = "Latched $claimedName",
+                                description = "Claimed in ${latchMs}ms. Earbuds locked to your phone.",
+                                deviceName = claimedName,
+                                macAddress = mac,
+                                showActions = false
+                            )
+                        )
+                        NotificationHelper.showLatchResultAlert(
+                            applicationContext,
+                            "Latched $claimedName",
+                            "Claimed in ${latchMs}ms. Foreground service stopped."
+                        )
+                        TileSyncManager.syncAll(applicationContext)
+                        stopSelf()
+                        return@launch
                     }
-                    BusModeStateHolder.showBanner(
-                        IntruderBannerState(
-                            title = "Latched $targetName",
-                            description = "Claimed in ${latchMs}ms. Earbuds locked to your phone—strangers blocked.",
-                            deviceName = targetName,
-                            macAddress = targetMac,
-                            showActions = false
-                        )
-                    )
-                    NotificationHelper.showLatchResultAlert(
-                        applicationContext,
-                        "Latched $targetName",
-                        "Claimed in ${latchMs}ms. Foreground service stopped."
-                    )
-                    BusModeTileService.requestSync(applicationContext)
-                    LatchWidgetUpdater.updateAll(applicationContext)
-                    stopSelf()
-                    return@launch
                 }
 
                 attemptStartedAt = System.currentTimeMillis()
-                btController.tryConnectAudio(targetDevice)
+                for ((_, dev) in targetDevices) {
+                    btController.tryConnectAudio(dev)
+                }
                 delay(POLL_INTERVAL_MS)
             }
 
@@ -295,8 +308,7 @@ class BusModeService : Service() {
                 "No target buds detected. Foreground service stopped to save battery."
             )
         }
-        BusModeTileService.requestSync(applicationContext)
-        LatchWidgetUpdater.updateAll(applicationContext)
+        TileSyncManager.syncAll(applicationContext)
         stopSelf()
     }
 
@@ -309,7 +321,7 @@ class BusModeService : Service() {
             BusModeStateHolder.updateBusState {
                 it.copy(isArmed = false, remainingSec = total, statusText = "READY FOR BUS")
             }
-            BusModeTileService.requestSync(applicationContext)
+            TileSyncManager.syncAll(applicationContext)
         }
         super.onDestroy()
     }

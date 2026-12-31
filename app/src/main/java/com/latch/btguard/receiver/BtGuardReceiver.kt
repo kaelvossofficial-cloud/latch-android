@@ -12,14 +12,15 @@ import android.content.Intent
 import android.os.Build
 import com.latch.btguard.data.WhitelistStore
 import com.latch.btguard.engine.BtControllerFactory
+import com.latch.btguard.service.BusModeService
 import com.latch.btguard.service.BusModeStateHolder
-import com.latch.btguard.service.BusModeTileService
 import com.latch.btguard.service.GuardStandbyService
 import com.latch.btguard.service.IntruderBannerState
+import com.latch.btguard.util.DeviceUtilities
 import com.latch.btguard.util.HapticsHelper
 import com.latch.btguard.util.NotificationHelper
 import com.latch.btguard.util.PermissionHelper
-import com.latch.btguard.widget.LatchWidgetUpdater
+import com.latch.btguard.util.TileSyncManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -28,7 +29,8 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Listens to ACL_CONNECTED, A2DP/HFP connection state changes, BATTERY_LEVEL_CHANGED,
- * and PAIRING_REQUEST to enforce the trusted Bluetooth MAC whitelist and stream live telemetry.
+ * ADAPTER STATE_CHANGED, and PAIRING_REQUEST to enforce the trusted whitelist,
+ * restore per-device volume memory, fire low-battery alerts, and keep QS tiles synced.
  */
 class BtGuardReceiver : BroadcastReceiver() {
 
@@ -40,7 +42,7 @@ class BtGuardReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.Default).launch {
             try {
                 handleEvent(appContext, action, intent)
-                LatchWidgetUpdater.updateAll(appContext)
+                TileSyncManager.syncAll(appContext)
             } finally {
                 pendingResult.finish()
             }
@@ -64,21 +66,42 @@ class BtGuardReceiver : BroadcastReceiver() {
                 val device = extractDevice(intent) ?: return
                 val mac = device.address?.uppercase(Locale.US) ?: return
                 val level = intent.getIntExtra(EXTRA_BATTERY_LEVEL, -1)
-                if (mac.equals(settings.primaryTargetMac, ignoreCase = true) && level in 0..100) {
+                if (level !in 0..100) return
+
+                val displayName = settings.resolveDisplayName(
+                    mac,
+                    if (PermissionHelper.hasBluetoothConnect(context)) runCatching { device.name }.getOrNull() else null
+                )
+
+                if (mac.equals(settings.primaryTargetMac, ignoreCase = true) || mac in settings.allPriorityMacs) {
                     BusModeStateHolder.updateBusState {
                         it.copy(targetBatteryPct = level)
                     }
+                }
+
+                if (DeviceUtilities.shouldTriggerLowBatteryAlert(mac, level, settings.lowBatteryAlertPct)) {
+                    HapticsHelper(context).alertIntruder(settings.hapticsEnabled)
+                    NotificationHelper.showLowBatteryAlert(context, displayName, level)
                 }
                 return
             }
 
             BluetoothAdapter.ACTION_STATE_CHANGED -> {
                 val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
-                if (state == BluetoothAdapter.STATE_OFF) {
-                    BusModeStateHolder.updateBusState {
-                        it.copy(targetConnected = false, targetBatteryPct = null, targetCodec = null)
+                if (state == BluetoothAdapter.STATE_OFF || state == BluetoothAdapter.STATE_TURNING_OFF) {
+                    if (BusModeStateHolder.busState.value.isArmed) {
+                        BusModeService.stop(context)
                     }
-                    BusModeTileService.requestSync(context)
+                    DeviceUtilities.clearAllSessionState()
+                    BusModeStateHolder.updateBusState {
+                        it.copy(
+                            isArmed = false,
+                            targetConnected = false,
+                            targetBatteryPct = null,
+                            targetCodec = null,
+                            statusText = "BLUETOOTH OFF"
+                        )
+                    }
                 }
                 return
             }
@@ -86,7 +109,8 @@ class BtGuardReceiver : BroadcastReceiver() {
             BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
                 val device = extractDevice(intent) ?: return
                 val mac = device.address?.uppercase(Locale.US) ?: return
-                if (mac.equals(settings.primaryTargetMac, ignoreCase = true)) {
+                DeviceUtilities.markDisconnected(mac)
+                if (mac.equals(settings.primaryTargetMac, ignoreCase = true) || mac.equals(BusModeStateHolder.busState.value.targetMac, ignoreCase = true)) {
                     BusModeStateHolder.updateBusState {
                         it.copy(
                             targetConnected = false,
@@ -95,7 +119,6 @@ class BtGuardReceiver : BroadcastReceiver() {
                             statusText = if (it.isArmed) it.statusText else "READY FOR BUS"
                         )
                     }
-                    BusModeTileService.requestSync(context)
                 }
                 if (settings.idleOffMin > 0) {
                     GuardStandbyService.scheduleIdleOff(context, settings.idleOffMin)
@@ -112,7 +135,8 @@ class BtGuardReceiver : BroadcastReceiver() {
                     evaluateIncomingDevice(context, store, device, isPairingRequest = false)
                 } else if (state == BluetoothProfile.STATE_DISCONNECTED) {
                     val mac = device.address?.uppercase(Locale.US) ?: return
-                    if (mac.equals(settings.primaryTargetMac, ignoreCase = true)) {
+                    DeviceUtilities.markDisconnected(mac)
+                    if (mac.equals(settings.primaryTargetMac, ignoreCase = true) || mac.equals(BusModeStateHolder.busState.value.targetMac, ignoreCase = true)) {
                         BusModeStateHolder.updateBusState {
                             it.copy(
                                 targetConnected = false,
@@ -121,7 +145,6 @@ class BtGuardReceiver : BroadcastReceiver() {
                                 statusText = if (it.isArmed) it.statusText else "READY FOR BUS"
                             )
                         }
-                        BusModeTileService.requestSync(context)
                     }
                 }
                 return
@@ -148,16 +171,28 @@ class BtGuardReceiver : BroadcastReceiver() {
         isPairingRequest: Boolean
     ) {
         val mac = device.address?.uppercase(Locale.US) ?: return
-        val deviceName = if (PermissionHelper.hasBluetoothConnect(context)) {
-            runCatching { device.name }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Unknown BT ($mac)"
+        val systemName = if (PermissionHelper.hasBluetoothConnect(context)) {
+            runCatching { device.name }.getOrNull()?.takeIf { it.isNotBlank() }
         } else {
-            "Unknown BT ($mac)"
+            null
+        }
+        val settings = store.snapshot()
+        val deviceName = settings.resolveDisplayName(mac, systemName)
+
+        if (!isPairingRequest) {
+            DeviceUtilities.markConnected(mac)
+
+            // Restore per-device volume memory if configured
+            if (settings.volumeMemoryEnabled && !settings.singleBudModeEnabled) {
+                val savedVol = settings.deviceProfiles[mac]?.savedVolumePct
+                if (savedVol != null && !isDuplicateEvent("vol_$mac", 8_000L)) {
+                    DeviceUtilities.applySavedVolume(context, savedVol)
+                }
+            }
         }
 
-        val settings = store.snapshot()
-
-        // Track primary target connection status, battery, and active codec live
-        if (mac.equals(settings.primaryTargetMac, ignoreCase = true) && !isPairingRequest) {
+        // Update live telemetry if this is a priority target
+        if ((mac.equals(settings.primaryTargetMac, ignoreCase = true) || mac in settings.allPriorityMacs) && !isPairingRequest) {
             val std = BtControllerFactory.getStandard(context)
             val battery = std.getBatteryLevel(device)
             val codec = std.getActiveCodecLabel(device)
@@ -167,15 +202,18 @@ class BtGuardReceiver : BroadcastReceiver() {
                     targetName = deviceName,
                     targetMac = mac,
                     targetBatteryPct = battery ?: it.targetBatteryPct,
-                    targetCodec = codec ?: it.targetCodec
+                    targetCodec = codec ?: it.targetCodec,
+                    statusText = "CLAIMED · AUDIO SECURE"
                 )
             }
-            BusModeTileService.requestSync(context)
+            if (battery != null && DeviceUtilities.shouldTriggerLowBatteryAlert(mac, battery, settings.lowBatteryAlertPct)) {
+                NotificationHelper.showLowBatteryAlert(context, deviceName, battery)
+            }
         }
 
         if (!settings.guardEnabled) return
 
-        // Whitelisted or temporarily approved ("Approve Once") -> allow silently
+        // Whitelisted or temporarily approved -> allow silently
         if (settings.isTrustedOrTempApproved(mac)) {
             if (!isDuplicateEvent("allow_$mac", 10_000L)) {
                 store.appendLog(
@@ -188,24 +226,14 @@ class BtGuardReceiver : BroadcastReceiver() {
             return
         }
 
-        // Prevent duplicate notifications when ACL + A2DP + HFP fire together within 3s
+        // Prevent duplicate alerts when ACL + A2DP + HFP fire together within 3s
         if (isDuplicateEvent("block_$mac", 3_000L)) return
 
         val haptics = HapticsHelper(context)
-        val controller = BtControllerFactory.resolve(context, settings.preferShizuku)
-
-        val startMs = System.currentTimeMillis()
-        val kicked = if (controller.isPrivileged) {
-            controller.disconnectDevice(device)
+        val detail = if (isPairingRequest) {
+            "Unapproved pairing request alerted"
         } else {
-            false
-        }
-        val elapsedMs = (System.currentTimeMillis() - startMs).coerceAtLeast(18L)
-
-        val detail = when {
-            kicked -> "Kicked in ${elapsedMs}ms via Shizuku"
-            isPairingRequest -> "Pairing blocked / Alerted"
-            else -> "Alerted (Tap BT Settings to kick)"
+            "Unknown connection · Tap BT Settings to disconnect"
         }
 
         store.appendLog(
@@ -220,7 +248,7 @@ class BtGuardReceiver : BroadcastReceiver() {
 
         BusModeStateHolder.showBanner(
             IntruderBannerState(
-                title = if (kicked) "Kicked $deviceName" else "Unknown Device: $deviceName",
+                title = "Unknown Device: $deviceName",
                 description = "$mac · $detail",
                 deviceName = deviceName,
                 macAddress = mac,
@@ -231,9 +259,7 @@ class BtGuardReceiver : BroadcastReceiver() {
         NotificationHelper.showIntruderHeadsUp(
             context = context,
             deviceName = deviceName,
-            macAddress = mac,
-            wasAutoKicked = kicked,
-            elapsedMs = if (kicked) elapsedMs else null
+            macAddress = mac
         )
     }
 
@@ -255,9 +281,7 @@ class BtGuardReceiver : BroadcastReceiver() {
         private fun isDuplicateEvent(key: String, windowMs: Long): Boolean {
             val now = System.currentTimeMillis()
             val prev = recentEvents[key]
-            if (prev != null && (now - prev) < windowMs) {
-                return true
-            }
+            if (prev != null && (now - prev) < windowMs) return true
             recentEvents[key] = now
             return false
         }
