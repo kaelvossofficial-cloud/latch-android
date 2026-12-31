@@ -1,10 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">LATCH.</string>
-    <string name="qs_tile_label">LATCH Bus Mode</string>
+    <string name="qs_tile_label">LATCH Bus</string>
     <string name="qs_guard_tile_label">LATCH Guard</string>
-    <string name="widget_compact_name">LATCH · Bus Pill</string>
-    <string name="widget_compact_desc">Nothing-style 1-tap Bus Mode fast-claim pill</string>
-    <string name="widget_control_name">LATCH · Control Deck</string>
-    <string name="widget_control_desc">Monochrome dot-matrix Bus Mode &amp; Whitelist Firewall instrument card</string>
+    <string name="qs_mono_tile_label">LATCH Mono</string>
+    <string name="widget_pod_name">LATCH · Pod (2×2)</string>
+    <string name="widget_pod_desc">DOT-style frosted glass 2×2 earbud telemetry &amp; Bus Mode pod</string>
+    <string name="widget_compact_name">LATCH · Capsule (3×1)</string>
+    <string name="widget_compact_desc">DOT-style frosted glass 3×1 Bus Mode fast-claim capsule</string>
+    <string name="widget_control_name">LATCH · Fleet Deck (4×2)</string>
+    <string name="widget_control_desc">DOT-style frosted glass 4×2 battery ring, Bus Mode &amp; Single-Bud deck</string>
 </resources>

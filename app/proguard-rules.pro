@@ -15,11 +15,5 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 
-# Keep Shizuku & AIDL privileged user service
--keep class com.latch.btguard.ILatchBtPrivilegedService { *; }
--keep class com.latch.btguard.ILatchBtPrivilegedService$* { *; }
--keep class com.latch.btguard.service.LatchShizukuUserService { *; }
--keep class rikka.shizuku.** { *; }
--keep class org.lsposed.hiddenapibypass.** { *; }
--dontwarn rikka.shizuku.**
--dontwarn org.lsposed.hiddenapibypass.**
+# Keep Chris Banes Haze blur runtime classes
+-dontwarn dev.chrisbanes.haze.**

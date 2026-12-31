@@ -3,192 +3,105 @@
     android:id="@+id/widget_control_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_nothing_surface"
-    android:orientation="vertical"
-    android:padding="15dp">
+    android:background="@drawable/widget_dot_dark_card"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:padding="16dp">
 
-    <!-- Header Row: LED + Doto Wordmark + Mode Pill -->
     <LinearLayout
-        android:id="@+id/widget_control_header"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:id="@+id/widget_control_left"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1.05"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
         <ImageView
-            android:id="@+id/widget_control_led"
-            android:layout_width="8dp"
-            android:layout_height="8dp"
-            android:contentDescription="@null"
-            android:src="@drawable/widget_led_white" />
-
-        <ImageView
-            android:id="@+id/widget_control_wordmark"
-            android:layout_width="wrap_content"
-            android:layout_height="19dp"
-            android:layout_marginStart="8dp"
-            android:adjustViewBounds="true"
-            android:contentDescription="@string/app_name"
-            android:scaleType="fitStart" />
-
-        <TextView
-            android:layout_width="0dp"
-            android:layout_height="1dp"
-            android:layout_weight="1" />
-
-        <TextView
-            android:id="@+id/widget_control_mode_badge"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="@drawable/widget_nothing_pill_outline"
-            android:fontFamily="monospace"
-            android:letterSpacing="0.08"
-            android:paddingStart="9dp"
-            android:paddingTop="4dp"
-            android:paddingEnd="9dp"
-            android:paddingBottom="4dp"
-            android:text="ALERT-ONLY"
-            android:textColor="#FFFFFFFF"
-            android:textSize="9sp"
-            android:textStyle="bold" />
-    </LinearLayout>
-
-    <!-- Recessed Hardware & Telemetry Deck -->
-    <LinearLayout
-        android:id="@+id/widget_control_meter"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_marginTop="10dp"
-        android:layout_marginBottom="10dp"
-        android:layout_weight="1"
-        android:background="@drawable/widget_nothing_recessed"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="12dp"
-        android:paddingTop="10dp"
-        android:paddingEnd="14dp"
-        android:paddingBottom="10dp">
-
-        <ImageView
             android:id="@+id/widget_control_hw_icon"
-            android:layout_width="50dp"
-            android:layout_height="50dp"
-            android:layout_marginEnd="11dp"
-            android:contentDescription="@null"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:contentDescription="Hardware"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_hw_earbuds" />
 
         <LinearLayout
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
+            android:layout_marginStart="10dp"
+            android:gravity="center_horizontal"
             android:orientation="vertical">
 
             <ImageView
                 android:id="@+id/widget_control_digits"
                 android:layout_width="wrap_content"
-                android:layout_height="29dp"
+                android:layout_height="28dp"
                 android:adjustViewBounds="true"
-                android:contentDescription="@null"
-                android:scaleType="fitStart" />
-
-            <TextView
-                android:id="@+id/widget_control_target"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:ellipsize="end"
-                android:fontFamily="monospace"
-                android:maxLines="1"
-                android:text="NO TARGET · TAP TO SELECT"
-                android:textColor="#FFA2A2AA"
-                android:textSize="10sp" />
+                android:contentDescription="Battery"
+                android:scaleType="fitCenter" />
 
             <ImageView
-                android:id="@+id/widget_control_battery_bar"
-                android:layout_width="match_parent"
-                android:layout_height="5dp"
-                android:layout_marginTop="6dp"
-                android:contentDescription="@null"
-                android:scaleType="fitXY" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:gravity="end"
-            android:orientation="vertical">
-
-            <TextView
-                android:id="@+id/widget_control_status"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="monospace"
-                android:letterSpacing="0.06"
-                android:text="READY"
-                android:textColor="#FFFFFFFF"
-                android:textSize="9sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/widget_control_stats"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="5dp"
-                android:fontFamily="monospace"
-                android:text="CLM 0 · BLK 0"
-                android:textColor="#FF686870"
-                android:textSize="9sp" />
+                android:id="@+id/widget_control_dot_ring"
+                android:layout_width="42dp"
+                android:layout_height="42dp"
+                android:layout_marginTop="4dp"
+                android:contentDescription="Circular dot battery ring"
+                android:scaleType="fitCenter" />
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Bottom Tactile Pill Controls -->
+    <View
+        android:id="@+id/widget_control_divider"
+        android:layout_width="1dp"
+        android:layout_height="match_parent"
+        android:layout_marginStart="8dp"
+        android:layout_marginEnd="12dp"
+        android:layout_marginTop="6dp"
+        android:layout_marginBottom="6dp"
+        android:background="#22FFFFFF" />
+
     <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal">
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1.1"
+        android:gravity="center_vertical"
+        android:orientation="vertical">
 
         <LinearLayout
             android:id="@+id/widget_control_arm_btn"
-            android:layout_width="0dp"
-            android:layout_height="38dp"
-            android:layout_weight="1.35"
-            android:background="@drawable/widget_nothing_pill_solid"
-            android:gravity="center"
-            android:orientation="horizontal">
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:background="@drawable/widget_dot_dark_pill_solid"
+            android:gravity="center">
 
             <TextView
                 android:id="@+id/widget_control_arm_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:fontFamily="monospace"
-                android:letterSpacing="0.06"
-                android:text="ARM BUS (45S)"
-                android:textColor="#FF050506"
-                android:textSize="10sp"
+                android:letterSpacing="0.08"
+                android:text="BUS MODE"
+                android:textColor="#FF09090B"
+                android:textSize="10.5sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
         <LinearLayout
-            android:id="@+id/widget_control_guard_btn"
-            android:layout_width="0dp"
-            android:layout_height="38dp"
-            android:layout_marginStart="8dp"
-            android:layout_weight="1"
-            android:background="@drawable/widget_nothing_pill_outline"
-            android:gravity="center"
-            android:orientation="horizontal">
+            android:id="@+id/widget_control_mono_btn"
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/widget_dot_dark_pill_outline"
+            android:gravity="center">
 
             <TextView
-                android:id="@+id/widget_control_guard_label"
+                android:id="@+id/widget_control_mono_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:fontFamily="monospace"
-                android:letterSpacing="0.06"
-                android:text="GUARD ON"
+                android:letterSpacing="0.08"
+                android:text="1-BUD MONO"
                 android:textColor="#FFFFFFFF"
-                android:textSize="10sp"
+                android:textSize="10.5sp"
                 android:textStyle="bold" />
         </LinearLayout>
     </LinearLayout>

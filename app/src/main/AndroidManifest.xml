@@ -52,7 +52,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Quick Settings Tile: Tap once before opening earbud case -->
+        <!-- Quick Settings Tile 1: Bus Mode Fast-Claim -->
         <service
             android:name=".service.BusModeTileService"
             android:exported="true"
@@ -70,12 +70,30 @@
                 android:value="true" />
         </service>
 
-        <!-- Quick Settings Tile: 1-tap Whitelist Firewall toggle in phone top bar -->
+        <!-- Quick Settings Tile 2: Whitelist Firewall Toggle -->
         <service
             android:name=".service.GuardFirewallTileService"
             android:exported="true"
             android:icon="@drawable/ic_qs_shield"
             android:label="@string/qs_guard_tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="false" />
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+
+        <!-- Quick Settings Tile 3: Single-Bud Mono Mode Toggle -->
+        <service
+            android:name=".service.SingleBudTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_mono"
+            android:label="@string/qs_mono_tile_label"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
@@ -121,7 +139,20 @@
             android:name=".receiver.NotificationActionReceiver"
             android:exported="false" />
 
-        <!-- Nothing-style Home Screen Widget 1: Compact Bus Pill (3x1) -->
+        <!-- DOT-Style Home Screen Widget 1: Pod (2x2) -->
+        <receiver
+            android:name=".widget.LatchPodWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_pod_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_latch_pod_info" />
+        </receiver>
+
+        <!-- DOT-Style Home Screen Widget 2: Capsule Pill (3x1) -->
         <receiver
             android:name=".widget.LatchCompactWidgetProvider"
             android:exported="true"
@@ -134,7 +165,7 @@
                 android:resource="@xml/widget_latch_compact_info" />
         </receiver>
 
-        <!-- Nothing-style Home Screen Widget 2: Control Deck (4x2) -->
+        <!-- DOT-Style Home Screen Widget 3: Fleet Deck (4x2) -->
         <receiver
             android:name=".widget.LatchControlWidgetProvider"
             android:exported="true"
