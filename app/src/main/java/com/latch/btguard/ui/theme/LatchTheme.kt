@@ -1,8 +1,10 @@
 package com.latch.btguard.ui.theme
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -11,6 +13,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.latch.btguard.R
+import com.latch.btguard.data.LatchThemeMode
+import dev.chrisbanes.haze.HazeState
 
 @Immutable
 data class LatchColors(
@@ -41,18 +45,18 @@ data class LatchColors(
 val DarkOledColors = LatchColors(
     isDark = true,
     bgCanvas = Color(0xFF000000),
-    bgRecessed = Color(0xFF0D0D0F),
-    bgCard = Color(0xFF151517),
-    bgElevated = Color(0xFF1F1F22),
-    glassSurface = Color(0xC217171A),
-    glassRecessed = Color(0xB30B0B0D),
-    glassDock = Color(0xD9141417),
-    glassRimStart = Color(0x47FFFFFF),
+    bgRecessed = Color(0xFF0E0E10),
+    bgCard = Color(0xFF1B1B1B),
+    bgElevated = Color(0xFF222225),
+    glassSurface = Color(0xA619191C),
+    glassRecessed = Color(0x990D0D10),
+    glassDock = Color(0xC8141418),
+    glassRimStart = Color(0x59FFFFFF),
     glassRimMid = Color(0x14FFFFFF),
-    glassRimEnd = Color(0x29FFFFFF),
-    glassSheenTop = Color(0x16FFFFFF),
-    ambientGlowIdle = Color(0x1EFFFFFF),
-    borderHairline = Color(0xFF28282C),
+    glassRimEnd = Color(0x30FFFFFF),
+    glassSheenTop = Color(0x1EFFFFFF),
+    ambientGlowIdle = Color(0x26FFFFFF),
+    borderHairline = Color(0xFF26262A),
     borderStrong = Color(0xFF424248),
     inkPrimary = Color(0xFFFFFFFF),
     inkBody = Color(0xFFE7E7EA),
@@ -63,27 +67,27 @@ val DarkOledColors = LatchColors(
     signalRed = Color(0xFFD71921)
 )
 
-val LightAlabasterColors = LatchColors(
+val PureWhiteColors = LatchColors(
     isDark = false,
-    bgCanvas = Color(0xFFF3F3F0),
-    bgRecessed = Color(0xFFE7E7E2),
+    bgCanvas = Color(0xFFFFFFFF),
+    bgRecessed = Color(0xFFF4F4F6),
     bgCard = Color(0xFFFFFFFF),
-    bgElevated = Color(0xFFFAF9F6),
-    glassSurface = Color(0xCCFFFFFF),
-    glassRecessed = Color(0xB8ECECE7),
-    glassDock = Color(0xE0FFFFFF),
+    bgElevated = Color(0xFFFAFAFC),
+    glassSurface = Color(0xBDFFFFFF),
+    glassRecessed = Color(0xB3F0F0F4),
+    glassDock = Color(0xD8FFFFFF),
     glassRimStart = Color(0xFFFFFFFF),
-    glassRimMid = Color(0x1C000000),
-    glassRimEnd = Color(0x30000000),
-    glassSheenTop = Color(0x80FFFFFF),
-    ambientGlowIdle = Color(0x14000000),
-    borderHairline = Color(0xFFDDDDD8),
-    borderStrong = Color(0xFFC2C2BC),
-    inkPrimary = Color(0xFF0A0A0C),
+    glassRimMid = Color(0x1A09090B),
+    glassRimEnd = Color(0x2E09090B),
+    glassSheenTop = Color(0xB3FFFFFF),
+    ambientGlowIdle = Color(0x1609090B),
+    borderHairline = Color(0xFFE4E4E8),
+    borderStrong = Color(0xFFC6C6CE),
+    inkPrimary = Color(0xFF09090B),
     inkBody = Color(0xFF1E1E22),
-    inkSecondary = Color(0xFF55555C),
-    inkMuted = Color(0xFF8B8B92),
-    invBg = Color(0xFF0A0A0C),
+    inkSecondary = Color(0xFF52525B),
+    inkMuted = Color(0xFF8B8B94),
+    invBg = Color(0xFF09090B),
     invInk = Color(0xFFFFFFFF),
     signalRed = Color(0xFFD71921)
 )
@@ -182,14 +186,29 @@ object LatchTypography {
 }
 
 val LocalLatchColors = staticCompositionLocalOf { DarkOledColors }
+val LocalHazeState = compositionLocalOf<HazeState?> { null }
+
+@Composable
+fun resolveIsDark(themeMode: LatchThemeMode): Boolean {
+    return when (themeMode) {
+        LatchThemeMode.DARK_OLED -> true
+        LatchThemeMode.PURE_WHITE -> false
+        LatchThemeMode.SYSTEM_AUTO -> isSystemInDarkTheme()
+    }
+}
 
 @Composable
 fun LatchTheme(
-    darkOled: Boolean,
+    themeMode: LatchThemeMode,
+    hazeState: HazeState? = null,
     content: @Composable () -> Unit
 ) {
-    val palette = if (darkOled) DarkOledColors else LightAlabasterColors
-    CompositionLocalProvider(LocalLatchColors provides palette) {
+    val isDark = resolveIsDark(themeMode)
+    val palette = if (isDark) DarkOledColors else PureWhiteColors
+    CompositionLocalProvider(
+        LocalLatchColors provides palette,
+        LocalHazeState provides hazeState
+    ) {
         content()
     }
 }

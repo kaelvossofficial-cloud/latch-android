@@ -3,16 +3,18 @@ package com.latch.btguard.widget
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.DashPathEffect
 import android.graphics.Paint
-import android.graphics.RectF
 import android.graphics.Typeface
 import android.util.TypedValue
 import androidx.core.content.res.ResourcesCompat
 import com.latch.btguard.R
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
- * Renders crisp Nothing-style Doto dot-matrix typography and hardware battery gauge bars
- * into compact Bitmaps for Android RemoteViews home screen widgets.
+ * Renders crisp DOT.-style Doto dot-matrix typography, circular 10-dot LED battery rings,
+ * and subtle concentric radar rings into compact Bitmaps for Android RemoteViews widgets.
  */
 object WidgetDotRenderer {
 
@@ -57,35 +59,78 @@ object WidgetDotRenderer {
     }
 
     /**
-     * Renders a segmented industrial battery / bus-progress bar for the Control Deck widget.
+     * Renders a circular 10-dot LED battery ring (authentic DOT. hardware instrument style)
+     * replacing flat progress bars inside the 4x2 Fleet Deck widget.
      */
-    fun renderGaugeBar(
+    fun renderDotRingGauge(
         context: Context,
         fraction: Float,
+        isLight: Boolean,
         isAlert: Boolean,
-        widthDp: Float = 132f,
-        heightDp: Float = 6f
+        sizeDp: Float = 44f
     ): Bitmap {
         val dm = context.resources.displayMetrics
-        val w = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, widthDp, dm).toInt().coerceAtLeast(16)
-        val h = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, heightDp, dm).toInt().coerceAtLeast(4)
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val px = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, sizeDp, dm).toInt().coerceAtLeast(24)
+        val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
 
-        val radius = h / 2f
-        val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF28282C.toInt()
-        }
-        canvas.drawRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), radius, radius, trackPaint)
+        val cx = px / 2f
+        val cy = px / 2f
+        val ringRadius = px * 0.37f
+        val dotRadius = px * 0.072f
+        val totalDots = 10
+        val activeDots = (fraction.coerceIn(0f, 1f) * totalDots).toInt().coerceIn(0, totalDots)
 
-        val clamped = fraction.coerceIn(0f, 1f)
-        if (clamped > 0f) {
-            val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (isAlert) 0xFFD71921.toInt() else 0xFFFFFFFF.toInt()
-            }
-            val fillW = (w * clamped).coerceAtLeast(h.toFloat())
-            canvas.drawRoundRect(RectF(0f, 0f, fillW, h.toFloat()), radius, radius, fillPaint)
+        val activeColor = when {
+            isAlert -> 0xFFD71921.toInt()
+            isLight -> 0xFF09090B.toInt()
+            else -> 0xFFFFFFFF.toInt()
         }
+        val inactiveColor = if (isLight) 0x3309090B else 0x33FFFFFF
+
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+
+        for (i in 0 until totalDots) {
+            val angleRad = Math.toRadians(-90.0 + (i * (360.0 / totalDots)))
+            val dx = cx + ringRadius * cos(angleRad).toFloat()
+            val dy = cy + ringRadius * sin(angleRad).toFloat()
+            paint.color = if (i < activeDots) activeColor else inactiveColor
+            canvas.drawCircle(dx, dy, dotRadius, paint)
+        }
+        return bmp
+    }
+
+    /**
+     * Renders a subtle concentric dotted radar ring behind the floating earbuds on the 2x2 Pod widget.
+     */
+    fun renderRadarRing(
+        context: Context,
+        isLight: Boolean,
+        isArmed: Boolean,
+        sizeDp: Float = 84f
+    ): Bitmap {
+        val dm = context.resources.displayMetrics
+        val px = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, sizeDp, dm).toInt().coerceAtLeast(48)
+        val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+
+        val cx = px / 2f
+        val cy = px / 2f
+        val strokeColor = when {
+            isArmed -> 0x66D71921
+            isLight -> 0x2209090B
+            else -> 0x28FFFFFF
+        }
+
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = strokeColor
+            strokeWidth = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 1f, dm)
+            pathEffect = DashPathEffect(floatArrayOf(6f, 7f), 0f)
+        }
+
+        canvas.drawCircle(cx, cy, px * 0.44f, paint)
+        canvas.drawCircle(cx, cy, px * 0.30f, paint)
         return bmp
     }
 }

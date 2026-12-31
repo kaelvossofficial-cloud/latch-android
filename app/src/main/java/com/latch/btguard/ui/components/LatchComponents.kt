@@ -75,9 +75,6 @@ import com.latch.btguard.ui.theme.LocalLatchColors
 import kotlin.math.cos
 import kotlin.math.sin
 
-/**
- * Tactile iOS-style press compression with spring rebound.
- */
 fun Modifier.springClickable(
     pressedScale: Float = 0.96f,
     role: Role? = null,
@@ -107,7 +104,8 @@ fun Modifier.springClickable(
 }
 
 /**
- * Ambient liquid glass light backdrop behind the OLED / Alabaster canvas.
+ * Ambient liquid glass light backdrop behind the OLED / Pure White canvas.
+ * Supplies rich luminance gradients so Haze backdrop blur & AGSL refraction visibly come alive.
  */
 @Composable
 fun LatchAmbientBackdrop(
@@ -127,18 +125,18 @@ fun LatchAmbientBackdrop(
     )
     val glowColor by animateColorAsState(
         targetValue = if (armed) {
-            colors.signalRed.copy(alpha = if (colors.isDark) 0.24f else 0.14f)
+            colors.signalRed.copy(alpha = if (colors.isDark) 0.34f else 0.18f)
         } else {
-            colors.ambientGlowIdle
+            if (colors.isDark) Color(0x28D71921) else Color(0x1609090B)
         },
         animationSpec = tween(500),
         label = "ambientGlowColor"
     )
 
     Canvas(modifier = modifier.fillMaxSize()) {
-        val dotColor = if (colors.isDark) Color(0x16FFFFFF) else Color(0x12000000)
+        val dotColor = if (colors.isDark) Color(0x1AFFFFFF) else Color(0x1409090B)
         val spacing = 22.dp.toPx()
-        val maxY = size.height * 0.42f
+        val maxY = size.height * 0.45f
         var y = spacing
         while (y < maxY) {
             val fade = (1f - (y / maxY)).coerceIn(0f, 1f)
@@ -154,39 +152,41 @@ fun LatchAmbientBackdrop(
             y += spacing
         }
 
+        // Upper-right optical ambient orb
         val orb1Center = Offset(
             x = size.width * (0.78f - 0.08f * drift),
-            y = size.height * (0.14f + 0.04f * drift)
+            y = size.height * (0.15f + 0.04f * drift)
         )
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(glowColor, Color.Transparent),
                 center = orb1Center,
-                radius = size.width * 0.72f
+                radius = size.width * 0.78f
             ),
-            radius = size.width * 0.72f,
+            radius = size.width * 0.78f,
             center = orb1Center
         )
 
+        // Lower-left cool pearl ambient orb for dock glass refraction
         val orb2Center = Offset(
-            x = size.width * (0.22f + 0.06f * drift),
-            y = size.height * 0.88f
+            x = size.width * (0.22f + 0.07f * drift),
+            y = size.height * 0.86f
         )
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(colors.ambientGlowIdle.copy(alpha = colors.ambientGlowIdle.alpha * 0.7f), Color.Transparent),
+                colors = listOf(colors.ambientGlowIdle, Color.Transparent),
                 center = orb2Center,
-                radius = size.width * 0.65f
+                radius = size.width * 0.72f
             ),
-            radius = size.width * 0.65f,
+            radius = size.width * 0.72f,
             center = orb2Center
         )
     }
 }
 
 /**
- * Full-precision concentric Radar Sweep visualizer with floating backgroundless
- * Nano Banana hardware render in the center + live Battery Arc Ring when connected.
+ * Concentric Radar Sweep visualizer with floating transparent Nano Banana hardware render
+ * + Pure White contrast halo + live Battery Arc Ring when connected.
  */
 @Composable
 fun LatchRadarVisualizer(
@@ -250,13 +250,21 @@ fun LatchRadarVisualizer(
             val center = Offset(cx, cy)
             val maxRadius = (size.minDimension / 2f) - 6.dp.toPx()
 
-            val ringColor = if (armed) {
-                colors.signalRed.copy(alpha = 0.28f)
-            } else {
-                colors.borderStrong.copy(alpha = 0.45f)
+            // Pure White Mode soft contrast halo so white earbuds pop cleanly
+            if (!colors.isDark) {
+                drawCircle(
+                    color = Color(0x0D09090B),
+                    radius = maxRadius * 0.50f,
+                    center = center
+                )
             }
 
-            // Concentric dashed radar rings
+            val ringColor = if (armed) {
+                colors.signalRed.copy(alpha = 0.30f)
+            } else {
+                colors.borderStrong.copy(alpha = 0.50f)
+            }
+
             val dash = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 6.dp.toPx()), 0f)
             listOf(0.56f, 0.78f, 1.0f).forEach { factor ->
                 drawCircle(
@@ -267,12 +275,10 @@ fun LatchRadarVisualizer(
                 )
             }
 
-            // Subtle cardinal crosshair hairlines
-            val crossColor = colors.borderHairline.copy(alpha = 0.55f)
+            val crossColor = colors.borderHairline.copy(alpha = 0.65f)
             drawLine(crossColor, Offset(cx - maxRadius, cy), Offset(cx + maxRadius, cy), strokeWidth = 1.dp.toPx())
             drawLine(crossColor, Offset(cx, cy - maxRadius), Offset(cx, cy + maxRadius), strokeWidth = 1.dp.toPx())
 
-            // Rotating Radar Sweep Cone (high-visibility crimson when armed, subtle pearl when standby)
             val sweepColor = if (armed) colors.signalRed else colors.inkPrimary
             val sweepAlpha = if (armed) 0.34f else 0.10f
             rotate(degrees = sweepAngle, pivot = center) {
@@ -289,7 +295,6 @@ fun LatchRadarVisualizer(
                     topLeft = Offset(cx - maxRadius, cy - maxRadius),
                     size = Size(maxRadius * 2f, maxRadius * 2f)
                 )
-                // Crisp leading radar beam line
                 drawLine(
                     color = sweepColor.copy(alpha = if (armed) 0.85f else 0.25f),
                     start = center,
@@ -298,7 +303,6 @@ fun LatchRadarVisualizer(
                 )
             }
 
-            // Expanding sonar pulse & simulated target blips when Bus Mode is armed
             if (armed) {
                 val r1 = maxRadius * (0.35f + 0.65f * pulsePhase)
                 drawCircle(
@@ -323,7 +327,6 @@ fun LatchRadarVisualizer(
                 }
             }
 
-            // Inner Battery Arc Ring around the floating hardware visual when connected
             if (connected && !armed) {
                 val arcRadius = maxRadius * 0.56f
                 val arcColor = when {
@@ -342,7 +345,6 @@ fun LatchRadarVisualizer(
             }
         }
 
-        // Centered floating Nano Banana transparent PNG hardware visual
         Image(
             painter = painterResource(id = hardwareDrawableRes),
             contentDescription = "Primary Bluetooth hardware",
@@ -354,9 +356,6 @@ fun LatchRadarVisualizer(
     }
 }
 
-/**
- * Compact industrial battery percentage pill with live fill bar.
- */
 @Composable
 fun LatchBatteryPill(
     batteryPct: Int,
@@ -370,14 +369,17 @@ fun LatchBatteryPill(
 
     Row(
         modifier = modifier
-            .clip(shape)
-            .background(colors.glassRecessed)
-            .border(1.dp, if (isLow) colors.signalRed else colors.borderStrong, shape)
+            .liquidGlassSurface(
+                shape = shape,
+                cornerRadiusDp = 99.dp,
+                blurRadius = 14.dp,
+                tintColor = colors.glassRecessed,
+                borderColor = if (isLow) colors.signalRed else colors.borderStrong
+            )
             .padding(horizontal = 9.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // Mini hardware battery cell gauge
         Box(
             modifier = Modifier
                 .width(18.dp)
@@ -447,50 +449,25 @@ fun LatchLedDot(
 @Composable
 fun LatchCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 22.dp,
+    cornerRadius: Dp = 24.dp,
     contentPadding: PaddingValues = PaddingValues(16.dp),
     backgroundColor: Color? = null,
     borderColor: Color? = null,
     highlightArmed: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val colors = LocalLatchColors.current
     val shape = RoundedCornerShape(cornerRadius)
-    val rimBrush = when {
-        highlightArmed -> Brush.linearGradient(
-            colors = listOf(
-                colors.signalRed.copy(alpha = 0.85f),
-                colors.glassRimMid,
-                colors.signalRed.copy(alpha = 0.45f)
-            )
-        )
-        borderColor != null -> Brush.linearGradient(listOf(borderColor, borderColor.copy(alpha = 0.45f)))
-        else -> Brush.linearGradient(
-            colors = listOf(
-                colors.glassRimStart,
-                colors.glassRimMid,
-                colors.glassRimEnd
-            )
-        )
-    }
-
-    val surfaceFill = backgroundColor ?: colors.glassSurface
-
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(surfaceFill)
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        colors.glassSheenTop,
-                        Color.Transparent,
-                        Color.Transparent
-                    )
-                )
+            .liquidGlassSurface(
+                shape = shape,
+                cornerRadiusDp = cornerRadius,
+                blurRadius = 22.dp,
+                tintColor = backgroundColor,
+                borderColor = borderColor,
+                highlightArmed = highlightArmed
             )
-            .border(width = 1.dp, brush = rimBrush, shape = shape)
     ) {
         Column(
             modifier = Modifier
@@ -629,12 +606,11 @@ fun LatchSegmentedControl(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .clip(CircleShape)
-            .background(containerColor ?: colors.glassSurface)
-            .border(
-                1.dp,
-                Brush.linearGradient(listOf(colors.glassRimStart, colors.glassRimMid, colors.glassRimEnd)),
-                CircleShape
+            .liquidGlassSurface(
+                shape = CircleShape,
+                cornerRadiusDp = 99.dp,
+                blurRadius = 18.dp,
+                tintColor = containerColor ?: colors.glassSurface
             )
             .padding(4.dp)
     ) {
@@ -642,10 +618,7 @@ fun LatchSegmentedControl(
         val segmentWidth = maxWidth / count
         val indicatorOffset by animateDpAsState(
             targetValue = segmentWidth * safeIndex,
-            animationSpec = spring(
-                dampingRatio = 0.76f,
-                stiffness = 420f
-            ),
+            animationSpec = spring(dampingRatio = 0.76f, stiffness = 420f),
             label = "segSlideOffset"
         )
 
@@ -656,6 +629,11 @@ fun LatchSegmentedControl(
                 .height(34.dp)
                 .clip(CircleShape)
                 .background(colors.invBg)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = if (colors.isDark) 0.14f else 0.24f), Color.Transparent)
+                    )
+                )
         )
 
         Row(modifier = Modifier.fillMaxWidth()) {
@@ -717,18 +695,22 @@ fun LatchPillButton(
         animationSpec = tween(220),
         label = "pillBtnFg"
     )
-    val borderBrush = when {
-        accentRed -> Brush.linearGradient(listOf(Color(0x88FFFFFF), colors.signalRed))
-        secondary -> Brush.linearGradient(listOf(colors.glassRimStart, colors.borderStrong))
-        else -> Brush.linearGradient(listOf(colors.invBg, colors.invBg))
-    }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(CircleShape)
-            .background(bg)
-            .border(1.dp, borderBrush, CircleShape)
+            .liquidGlassSurface(
+                shape = CircleShape,
+                cornerRadiusDp = 99.dp,
+                blurRadius = if (secondary) 18.dp else 10.dp,
+                tintColor = bg,
+                borderColor = when {
+                    accentRed -> Color(0x88FFFFFF)
+                    secondary -> colors.glassRimStart
+                    else -> colors.invBg
+                },
+                highlightArmed = accentRed
+            )
             .springClickable(pressedScale = 0.965f, onClick = onClick)
             .padding(vertical = 15.dp, horizontal = 18.dp),
         contentAlignment = Alignment.Center
@@ -754,7 +736,7 @@ fun LatchSmallPillButton(
     val colors = LocalLatchColors.current
     val bg = when {
         solid -> colors.invBg
-        accentRed -> colors.signalRed.copy(alpha = 0.14f)
+        accentRed -> colors.signalRed.copy(alpha = 0.16f)
         else -> colors.glassRecessed
     }
     val fg = when {
@@ -770,9 +752,14 @@ fun LatchSmallPillButton(
 
     Box(
         modifier = modifier
-            .clip(CircleShape)
-            .background(bg)
-            .border(1.dp, border, CircleShape)
+            .liquidGlassSurface(
+                shape = CircleShape,
+                cornerRadiusDp = 99.dp,
+                blurRadius = if (solid) 8.dp else 14.dp,
+                tintColor = bg,
+                borderColor = border,
+                highlightArmed = accentRed
+            )
             .springClickable(pressedScale = 0.93f, onClick = onClick)
             .padding(vertical = 7.dp, horizontal = 13.dp),
         contentAlignment = Alignment.Center
@@ -798,7 +785,7 @@ fun LatchTag(
         modifier = modifier
             .clip(shape)
             .background(
-                if (isAlert) colors.signalRed.copy(alpha = 0.12f) else colors.glassRecessed
+                if (isAlert) colors.signalRed.copy(alpha = 0.14f) else colors.glassRecessed
             )
             .border(1.dp, if (isAlert) colors.signalRed else colors.borderHairline, shape)
             .padding(horizontal = 7.dp, vertical = 3.dp)
