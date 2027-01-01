@@ -91,18 +91,17 @@ jobs:
           body: |
             ## LATCH. — Bluetooth Bus Mode & Whitelist Guard
 
-            Industrial monochrome OLED Android utility (`#000000` Dark OLED / `#F4F4F2` Light Alabaster) designed to claim your earbuds in under a second on a crowded bus and block unapproved Bluetooth devices from connecting.
+            Minimalist Android Bluetooth utility (`#000000` OLED Dark / Pure White) designed to claim your earbuds in under a second on a crowded bus, manage multiple buds, and stay protected with **100% native Android Bluetooth control (zero root, zero Shizuku)**.
 
             ### Instant Download
             Download **`LATCH-${{ steps.apks.outputs.tag }}-release.apk`** below and tap to install on Android 10–15.
 
             ### Highlights
-            - **Nothing-Style Dot-Matrix Home Screen Widgets**: Two monochrome OLED widgets (`LATCH · Bus Pill` 3×1 and `LATCH · Control Deck` 4×2) rendered with genuine `Doto` dot-matrix typography, crimson armed rim, and 1-tap **Pin to Home Screen** right from Setup.
-            - **Phone Top Nav Bar Controls**: Optional persistent top status bar & notification shade bar with 1-tap **Arm Bus** and **Pause/Resume Guard** actions, PLUS two 1-tap Quick Settings tiles (**`LATCH Bus Mode`** and **`LATCH Guard`**) installable straight to your top bar from Setup.
-            - **Custom Dot-Matrix Twin-Earbud Logo**: Adaptive launcher icons across all Android densities + themed monochrome icon + in-app header mark.
-            - **4-Step Visual Interactive Onboarding ("How to Use")**: Guided walkthrough with animated Bus Mode & Firewall visuals, 60s Shizuku pairing steps, and a live 1-tap pre-flight readiness checklist.
-            - **iOS-Style Liquid Glass UI & Spring Animations**: Frosted translucent surfaces, specular refraction rims, ambient breathing light, gliding spring-physics bottom dock & segmented pills, live sonar waves when armed, and rolling `Doto` countdown digits across Dark OLED & Light Alabaster themes.
-            - **Whitelist Firewall + Shizuku Auto-Kick / Alert-Only Fallback**: `<200ms` silent kick via Shizuku (zero root), or vibrating heads-up alerts with **Approve Once**, **Trust Forever**, and **BT Settings**.
+            - **Liquid Glass Edition (Haze + AGSL)**: Live Compose glassmorphism backdrop blur (`haze:1.5.2`) paired with native AGSL Liquid Glass refraction shader across Dark OLED & Pure White themes.
+            - **Zero-Shizuku Native BtController**: 100% native Android Bluetooth management with Multi-Bud fleet & Single-Bud utilities.
+            - **DOT. Frosted Home Screen Widgets**: Upgraded dark & white frosted glass widgets (`Bus Pill`, `Control Deck`, and `Pod`).
+            - **Quick Settings Tile Auto-Sync**: `TileSyncManager` keeps `LATCH Bus Mode`, `LATCH Guard`, and `Single-Bud` QS tiles synced in real time.
+            - **Custom Dot-Matrix Twin-Earbud Logo**: Adaptive launcher icons across all Android densities + themed monochrome icon.
           files: |
             ${{ steps.apks.outputs.release_apk }}
             ${{ steps.apks.outputs.debug_apk }}
