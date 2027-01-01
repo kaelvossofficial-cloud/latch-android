@@ -124,11 +124,14 @@ fun Modifier.liquidGlassSurface(
         }
     }
 
+    val isSolidTint = resolvedTint.alpha >= 0.95f
+
     val base = this
         .clip(shape)
         .then(
-            if (hazeState != null) {
-                Modifier.hazeEffect(
+            when {
+                isSolidTint -> Modifier.background(resolvedTint)
+                hazeState != null -> Modifier.hazeEffect(
                     state = hazeState,
                     style = HazeStyle(
                         backgroundColor = colors.bgCanvas,
@@ -137,28 +140,33 @@ fun Modifier.liquidGlassSurface(
                         noiseFactor = noiseFactor
                     )
                 )
-            } else {
-                Modifier.background(resolvedTint)
+                else -> Modifier.background(resolvedTint)
             }
         )
-        .background(
-            Brush.verticalGradient(
-                colors = listOf(
-                    colors.glassSheenTop,
-                    Color.Transparent,
-                    Color.Transparent
+        .then(
+            if (isSolidTint) {
+                Modifier
+            } else {
+                Modifier.background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            colors.glassSheenTop,
+                            Color.Transparent,
+                            Color.Transparent
+                        )
+                    )
                 )
-            )
+            }
         )
         .then(
-            if (agslShader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (!isSolidTint && agslShader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 Modifier.drawWithContent {
-                    drawContent()
                     agslShader.setFloatUniform("iResolution", size.width, size.height)
                     agslShader.setFloatUniform("iCornerRadius", cornerRadiusDp.toPx())
                     agslShader.setFloatUniform("iIsDark", if (colors.isDark) 1f else 0f)
                     agslShader.setFloatUniform("iArmed", if (highlightArmed) 1f else 0f)
                     drawRect(brush = ShaderBrush(agslShader))
+                    drawContent()
                 }
             } else {
                 Modifier

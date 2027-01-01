@@ -152,19 +152,20 @@ fun LatchApp(
                 .fillMaxSize()
                 .background(colors.bgCanvas)
         ) {
-            // Haze Source Layer: Ambient Liquid Light Backdrop + Main Tab Content
+            // Haze Source Layer: Ambient Liquid Light Backdrop (sibling of content so hazeEffect never self-references)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .hazeSource(state = hazeState)
             ) {
                 LatchAmbientBackdrop(armed = busState.isArmed)
+            }
 
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .windowInsetsPadding(WindowInsets.statusBars)
-                ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.statusBars)
+            ) {
                     // Clean DOT. Top Header (no Shizuku pill clutter)
                     Row(
                         modifier = Modifier
@@ -314,7 +315,6 @@ fun LatchApp(
                         }
                     }
                 }
-            }
 
             // Floating Liquid Glass Heads-Up Banner
             AnimatedVisibility(

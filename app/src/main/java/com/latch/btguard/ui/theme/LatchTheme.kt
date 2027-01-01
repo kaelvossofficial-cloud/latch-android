@@ -1,6 +1,7 @@
 package com.latch.btguard.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -207,7 +208,8 @@ fun LatchTheme(
     val palette = if (isDark) DarkOledColors else PureWhiteColors
     CompositionLocalProvider(
         LocalLatchColors provides palette,
-        LocalHazeState provides hazeState
+        LocalHazeState provides hazeState,
+        LocalContentColor provides palette.inkPrimary
     ) {
         content()
     }
